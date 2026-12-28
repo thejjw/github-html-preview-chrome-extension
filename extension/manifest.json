@@ -34,6 +34,8 @@
       "js": [
         "lib/core.js",
         "lib/messages.js",
+        "lib/review.js",
+        "lib/diff.js",
         "content.js"
       ],
       "run_at": "document_idle"

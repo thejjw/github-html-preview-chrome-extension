@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const MAX_HTML_BYTES = 5 * 1024 * 1024;
-  const SHA = /^[a-f0-9]{40}$/i;
+  const SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
   const HTML = /\.x?html?$|\.htm$/i;
   const encodePath = path => path.split('/').map(encodeURIComponent).join('/');
 
@@ -49,7 +49,7 @@
       if (!blob || !repo || !path || !SHA.test(ref?.currentOid)) continue;
       const requested = page.target.slice(0, -path.length - 1);
       const alias = ref.name === ref.currentOid && page.target.endsWith('/' + path) &&
-        (requested === 'HEAD' || (/^[a-f0-9]{7,40}$/i.test(requested) && ref.name.startsWith(requested.toLowerCase())));
+        (requested === 'HEAD' || (/^[a-f0-9]{7,64}$/i.test(requested) && !SHA.test(requested) && ref.name.startsWith(requested.toLowerCase())));
       if (String(repo.ownerLogin).toLowerCase() !== page.owner.toLowerCase() ||
           String(repo.name).toLowerCase() !== page.repo.toLowerCase() ||
           (layout.path && layout.path !== path) ||
@@ -63,7 +63,7 @@
       const lines = styled.rawLines || blob.rawLines || blob.rawBlob;
       if (!Array.isArray(lines) || !lines.every(line => typeof line === 'string')) throw Error('incomplete');
       const sha = ref.currentOid;
-      return { ...page, path, sha, html: validateHtml(lines.join('\n')),
+      return { ...page, path, sha, fork: repo.isFork === true || repo.fork === true, html: validateHtml(lines.join('\n')),
         pinned: page.base + '/blob/' + sha + '/' + encodePath(path),
         rawRoot: 'https://raw.githubusercontent.com/' + page.owner + '/' + page.repo + '/' + sha + '/' };
     }
@@ -73,7 +73,7 @@
   /** Bound actual downloaded bytes, including decoded compressed responses. */
   async function download(url, signal, limit, charge = () => {}) {
     const response = await fetch(url, { credentials: 'include', cache: 'no-store', referrerPolicy: 'no-referrer', signal });
-    if (!response.ok || !response.body) throw Error('unavailable');
+    if (!response.ok || !response.body) throw Error([401,403].includes(response.status) ? 'access' : 'unavailable');
     const reader = response.body.getReader(), chunks = [];
     let size = 0;
     try {
@@ -117,11 +117,36 @@
       const head = toc.searchParams.get('sha2');
       if ((toc.origin + toc.pathname).toLowerCase() === base + '/show_toc' && SHA.test(head)) heads.add(head);
     }
+    for (const [, text] of html.matchAll(/<script\b[^>]*data-target=["']react-app\.embeddedData["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+      let data;
+      try { data = JSON.parse(text).payload; } catch { continue; }
+      const info = pullMetadata(data, pr);
+      if (info) heads.add(info.head);
+    }
     if (heads.size !== 1) throw Error('prFailed');
     return heads.values().next().value;
   }
 
-  const api = { parseBlobUrl, validateHtml, extractSource, fetchSource, download, encodePath, MAX_HTML_BYTES, SHA, HTML, pullRequest, checkRevision };
+  /** Require the embedded record's repository, PR and revision to agree. */
+  function pullMetadata(data, url) {
+    const pr = data?.pullRequest || data?.pullRequestData?.pullRequest;
+    const repo = pr?.baseRepository?.nameWithOwner || data?.repository?.nameWithOwner ||
+      (data?.repo?.ownerLogin && data.repo.ownerLogin + '/' + data.repo.name);
+    if (!pr || !repo || ('https://github.com/' + repo + '/pull/' + pr.number).toLowerCase() !== url.toLowerCase()) return null;
+    const diff = data.diffEntryData || data.diff || data;
+    const head = diff.endOid || pr.headRefOid || pr.headSha;
+    const base = diff.startOid || pr.mergeBaseOid || pr.mergeBaseSha;
+    if (!SHA.test(head)) return null;
+    return { head, base: SHA.test(base) ? base : '', files: diff.diffEntries || diff.entries || data.fileTree?.items || pr.files?.nodes };
+  }
+
+  /** The first slash separates a pinned object ID from its complete path. */
+  function splitTarget(page) {
+    const index = page.target.indexOf('/');
+    return { revision: page.target.slice(0, index), path: page.target.slice(index + 1) };
+  }
+  const api = { parseBlobUrl, validateHtml, extractSource, fetchSource, download, encodePath, MAX_HTML_BYTES, SHA, HTML,
+    pullRequest, checkRevision, pullMetadata, splitTarget };
   if (typeof module === 'object') module.exports = api;
   else root.GitHubHtmlPreview = api;
 })(globalThis);

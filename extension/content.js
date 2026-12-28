@@ -6,13 +6,14 @@
   const marker = 'data-local-html-preview';
   let scheduled = false;
   let previous = '', shared = '';
-  let discovered = [], revision = '';
+  let diff;
 
   async function open(url, before, button) {
     if (button?.disabled) return;
     if (button) button.disabled = true;
     try {
-      const result = await chrome.runtime.sendMessage({ type: 'OPEN', url, before, files: discovered, revision });
+      const result = await chrome.runtime.sendMessage({ type: 'OPEN', url, before,
+        files: diff ? [...diff.rows.values()] : [], revision: diff?.head, base: diff?.base });
       if (!result?.ok) throw Error();
     } catch {
       const notice = document.createElement('span');
@@ -49,8 +50,8 @@
       document.querySelectorAll('[' + marker + ']').forEach(el => el.remove());
       shared = '';
     }
-    discovered = [];
-    revision = '';
+    const previousDiff = diff;
+    diff = undefined;
     const page = core.parseBlobUrl(location.href);
     if (page) {
       const raw = document.querySelector('a[data-testid="raw-button"], a[data-testid="raw-file-button"], a[href*="/raw/"], #raw-url');
@@ -63,35 +64,7 @@
       return;
     }
     if (/\/(pull\/\d+|commit\/|compare\/)/.test(location.pathname)) {
-      // GitHub supplies the actual diff range, which can differ from the current base tip.
-      const toc = document.querySelector('details-menu[src*="/show_toc?"]');
-      const range = toc && new URL(toc.getAttribute('src'), location.origin).searchParams;
-      const base = range?.get('sha1'), head = range?.get('sha2');
-      if (core.SHA.test(head)) revision = head;
-      const repo = location.origin + '/' + location.pathname.split('/').slice(1, 3).join('/');
-      for (const file of document.querySelectorAll('.js-file, [data-file-path], [data-testid="diff-file"]')) {
-        const header = file.querySelector('.file-header, [data-testid="file-header"], [data-testid="diff-file-header"]');
-        if (!header) continue;
-        const path = header.dataset.path || file.dataset.filePath || file.dataset.tagsearchPath;
-        const link = Array.from(header.querySelectorAll('a[href*="/blob/"]')).find(a => {
-          const parsed = core.parseBlobUrl(a.href);
-          return path && parsed?.target?.slice(41) === path && core.SHA.test(parsed.target.slice(0, 40));
-        });
-        const parent = header.querySelector('.file-info') || header;
-        const previousPath = header.dataset.oldPath || file.dataset.oldPath || path;
-        const original = core.SHA.test(base) && previousPath && repo + '/blob/' + base + '/' + core.encodePath(previousPath);
-        const removed = header.dataset.fileDeleted === 'true';
-        const added = header.dataset.fileAdded === 'true';
-        const url = removed && original ? original : link?.href;
-        if (!url || !core.parseBlobUrl(url)) continue;
-        const before = !removed && !added && original && core.parseBlobUrl(url).target.startsWith(head + '/') ? original : '';
-        attach(parent, url, before);
-        if (discovered.length < 100 && !discovered.some(item => item.url === url)) {
-          const change = removed ? 'deleted' : added ? 'added' : previousPath !== path ? 'renamed' :
-            header.dataset.fileModified === 'true' ? 'modified' : '';
-          discovered.push({ url, before, change });
-        }
-      }
+      diff = discoverDiff(previousDiff, attach);
     } else {
       for (const cell of document.querySelectorAll('td.react-directory-row-name-cell-large-screen, td.react-directory-row-name-cell-small-screen, td.content')) {
         const link = cell.querySelector('a[href*="/blob/"]');
@@ -110,21 +83,39 @@
   new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
   schedule();
 
-  // Same-origin fallback when Chrome blocks cookies in extension-initiated requests.
-  chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    if (!sender.url?.startsWith(chrome.runtime.getURL('preview.html?'))) return;
-    if (message.type === 'PR_HEAD' && core.pullRequest(message.pr)) {
-      core.checkRevision(message.pr, AbortSignal.timeout(10000)).then(reply, () => reply(null));
-      return true;
+  // One port per request: closing the preview or canceling aborts the same-origin transfer.
+  chrome.runtime.onConnect.addListener(port => {
+    if (port.name !== 'preview-source' || !port.sender?.url?.startsWith(chrome.runtime.getURL('preview.html?'))) return;
+    const controller = new AbortController();
+    port.onDisconnect.addListener(() => controller.abort());
+    async function accept(message) {
+      port.onMessage.removeListener(accept);
+      const { signal } = controller;
+      const timer = setTimeout(() => controller.abort(Error('timeout')), 18000);
+      let response;
+      try {
+        if (message.type === 'PR_HEAD') {
+          response = { result: await core.checkRevision(message.pr, signal) };
+        } else if (message.type === 'DIFF') {
+          response = { result: await review.diffFiles(message, signal) };
+        } else {
+          const page = core.parseBlobUrl(message.url);
+          if (!page || page.gist) throw Error('unavailable');
+          let result;
+          if (message.initial && page.sourceUrl === core.parseBlobUrl(location.href)?.sourceUrl) {
+            const texts = Array.from(document.querySelectorAll('script[data-target="react-app.embeddedData"]'), n => n.textContent);
+            try { result = core.extractSource(texts, page); } catch { /* Fetch fresh after a soft navigation. */ }
+          }
+          response = { result: result || await core.fetchSource(page.sourceUrl, signal) };
+        }
+      } catch (error) {
+        const code = signal.reason?.message || error.message;
+        response = { error: ['timeout','large','empty','binary','incomplete','unavailable','prFailed'].includes(code) ? code : 'access' };
+      } finally { clearTimeout(timer); }
+      if (!signal.aborted || response.error === 'timeout') {
+        try { port.postMessage(response); } catch { /* The caller closed while parsing. */ }
+      }
     }
-    if (message.type !== 'SOURCE') return;
-    const page = core.parseBlobUrl(message.url);
-    if (!page || page.gist) return;
-    if (message.initial && page.sourceUrl === core.parseBlobUrl(location.href)?.sourceUrl) {
-      const texts = Array.from(document.querySelectorAll('script[data-target="react-app.embeddedData"]'), node => node.textContent);
-      try { reply(core.extractSource(texts, page)); return; } catch { /* Fall through to a fresh response. */ }
-    }
-    core.fetchSource(message.url, AbortSignal.timeout(18000)).then(reply, () => reply(null));
-    return true;
+    port.onMessage.addListener(accept);
   });
 })();

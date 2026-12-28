@@ -74,5 +74,52 @@
       '- ' + side + ': [' + escape(file.path) + ' · ' + file.sha.slice(0, 8) + '](<' + file.pinned + '>) · ' +
       width + ' × ' + height + ' px · ' + mode + ' · ' + count).join('\n') + (notes.trim() ? '\n\n' + notes.trim() : '');
   }
-  globalThis.review = { clamp, pinned, context, share, follow, headings, summary, layouts };
+  function gitPath(raw) {
+    if (raw === '/dev/null') return '';
+    let path = raw;
+    if (raw.startsWith('"')) {
+      // Git quotes non-ASCII path bytes with octal escapes.
+      const bytes = raw.slice(1, -1).replace(/\\([0-7]{3}|["\\])/g, (_, s) =>
+        s.length === 3 ? String.fromCharCode(parseInt(s, 8)) : s);
+      path = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(bytes, c => c.charCodeAt(0)));
+    }
+    if (/[\\\x00-\x1f]/.test(path) || path.split('/').some(p => !p || p === '.' || p === '..')) throw Error('incomplete');
+    return path;
+  }
+  /** Read only Git diff headers. Files never come from the untrusted hunk body. */
+  function parseDiff(text, repo, base, revision) {
+    const files = [];
+    let partial = false;
+    // Only LF starts a Git record. Stop at the first hunk, even if deleted text resembles a header.
+    for (const block of text.matchAll(/(?<=^|\n)diff --git ([^\n]+)\n((?:(?:index |(?:new|deleted) file mode |(?:old|new) mode |similarity index |rename (?:from|to) |--- |\+\+\+ )[^\n]*\n)*)/g)) {
+      if (!/\.x?html?\b/i.test(block[1])) continue;
+      const lines = block[2].split('\n');
+      const field = name => lines.find(line => line.startsWith(name))?.slice(name.length).split('\t')[0];
+      const old = field('rename from '), renamed = field('rename to ');
+      const minus = field('--- '), plus = field('+++ ');
+      let a, b;
+      try {
+        if (old && renamed) { a = gitPath(old); b = gitPath(renamed); }
+        else if (minus && plus) { a = gitPath(minus).slice(2); b = gitPath(plus).slice(2); }
+        else { partial = true; continue; }
+      } catch { partial = true; continue; }
+      if (!core.HTML.test(b || a)) continue;
+      if (files.length === 100) { partial = true; break; }
+      const at = (sha, path) => repo + '/blob/' + sha + '/' + core.encodePath(path);
+      files.push({ url: b ? at(revision, b) : at(base, a), before: b && core.HTML.test(a) ? at(base, a) : '',
+        change: !a ? 'added' : !b ? 'deleted' : a === b ? 'modified' : 'renamed' });
+    }
+    return { files, partial };
+  }
+  /** Compare only the immutable pair selected by the GitHub diff. */
+  async function diffFiles({ pr, revision, base }, signal) {
+    if (!core.pullRequest(pr) || !core.SHA.test(revision) || !core.SHA.test(base)) throw Error('incomplete');
+    const repo = pr.split('/pull/')[0];
+    const request = repo + '/compare/' + base + '...' + revision + '.diff';
+    const { data, url, type } = await core.download(request, signal, 8 * 1024 * 1024);
+    if (url.href !== request || /html/i.test(type)) throw Error('incomplete');
+    return parseDiff(await data.text(), repo, base, revision);
+  }
+  const identity = file => (file.gist ? file.base.slice(8) : file.owner + '/' + file.repo);
+  globalThis.review = { clamp, pinned, context, share, follow, headings, summary, layouts, identity, parseDiff, diffFiles };
 })();
