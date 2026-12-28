@@ -1,91 +1,150 @@
 // SPDX-License-Identifier: zlib-acknowledgement
 // Copyright (c) 2026 Jaewoo Jeon (@thejjw)
+(() => {
+  'use strict';
+  const { relative, rewriteCss, srcset, resources } = previewResources;
+  const send = data => parent.postMessage(data, '*');
+  let inner, waiting, started = false;
 
-(function () {
-  "use strict";
-  const BLOCKED_ELEMENTS = "base,object,embed,portal,frame,frameset";
-
-  function sanitizeCss(css, allowActiveContent, rawBaseUrl) {
-    let result = css.replace(/@import\s+(?:url\(\s*)?(['\"]?)([^'\")\s;]+)\1\s*\)?[^;]*;?/gi,
-      (rule, _quote, url) => {
-        const resolved = allowActiveContent ? GitHubHtmlPreview.resolveAssetUrl(url, rawBaseUrl) : url;
-        return allowActiveContent && /^https:\/\//i.test(resolved) ? rule.replace(url, resolved) : "";
-      });
-    return result.replace(/url\(\s*(['\"]?)(.*?)\1\s*\)/gi,
-      (value, _quote, url) => {
-        const resolved = allowActiveContent ? GitHubHtmlPreview.resolveAssetUrl(url, rawBaseUrl) : url;
-        return /^(data:|blob:)/i.test(resolved) || allowActiveContent && /^https:\/\//i.test(resolved)
-          ? value.replace(url, resolved) : "none";
-      });
+  // Only our parser asks for files. The inner document has no asset request channel.
+  function get(path, css) {
+    return new Promise((resolve, reject) => {
+      waiting = value => value ? resolve(value) : reject();
+      send({ type: 'ASSET', path, css });
+    });
   }
 
-  function prepare(html, runScripts, rawBaseUrl) {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    doc.querySelectorAll(BLOCKED_ELEMENTS).forEach((node) => node.remove());
-    if (runScripts) {
-      for (const [selector, attribute] of [
-        ["link[href]", "href"], ["img[src]", "src"], ["script[src]", "src"],
-        ["audio[src],video[src],source[src],track[src]", "src"], ["video[poster]", "poster"],
-      ]) doc.querySelectorAll(selector).forEach((node) => {
-        node.setAttribute(attribute, GitHubHtmlPreview.resolveAssetUrl(node.getAttribute(attribute), rawBaseUrl));
-      });
+  // Installed only in explicitly executable previews. Reports are untrusted UI hints.
+  function report() {
+    const send = data => parent.postMessage(data, '*');
+    addEventListener('error', event => {
+      const node = event.target;
+      if (!(node instanceof Element)) return;
+      const url = node.currentSrc || node.src || node.href || node.poster;
+      if (typeof url === 'string' && /^https:/i.test(url)) send({ type: 'FAIL', kind: node.localName, url });
+    }, true);
+    let applying = false;
+    addEventListener('scroll', () => {
+      const extent = document.documentElement.scrollHeight - innerHeight;
+      if (extent > 0 && !applying) send({ type: 'SCROLL', fraction: scrollY / extent });
+    }, { passive: true });
+    addEventListener('message', e => {
+      if (e.source !== parent || e.data?.type !== 'SYNC') return;
+      applying = true;
+      scrollTo({ top: e.data.fraction * (document.documentElement.scrollHeight - innerHeight), behavior: 'instant' });
+      requestAnimationFrame(() => requestAnimationFrame(() => { applying = false; }));
+    });
+  }
+
+  async function prepare({ html, file, mode }) {
+    const active = mode === 'active';
+    const xhtml = /\.xhtml$/i.test(file.path);
+    const doc = new DOMParser().parseFromString(html, xhtml ? 'application/xhtml+xml' : 'text/html');
+    if (!doc.head || !doc.body || doc.querySelector('parsererror')) throw Error('invalid');
+    const fail = (kind, url) => send({ type: 'FAIL', kind, url });
+    const resolve = resources(file, mode, get, fail);
+    const links = new Set(), external = new Set();
+    const skipped = mode === 'local' && (doc.querySelector('script,link[rel=stylesheet]') !== null ||
+      [...doc.querySelectorAll('img[src],img[srcset]')].some(node => !/^(data:|blob:)/i.test(node.getAttribute('src') || '')));
+    doc.querySelectorAll('base,object,embed,portal,frame,frameset,meta[http-equiv]').forEach(n => n.remove());
+    for (const embedded of doc.querySelectorAll('iframe')) {
+      if (!active || !embedded.hasAttribute('srcdoc')) embedded.remove();
+      else embedded.removeAttribute('src');
     }
-    doc.querySelectorAll("link").forEach((node) => {
-      if (!runScripts || node.rel.toLowerCase() !== "stylesheet" || !/^https:\/\//i.test(node.href)) node.remove();
-    });
-    doc.querySelectorAll("img").forEach((node) => {
-      const src = node.getAttribute("src") || "";
-      if (!/^(data:|blob:)/i.test(src) && !(runScripts && /^https:\/\//i.test(src))) node.removeAttribute("src");
-      node.removeAttribute("srcset");
-    });
-    doc.querySelectorAll("style").forEach((node) => { node.textContent = sanitizeCss(node.textContent, runScripts, rawBaseUrl); });
-    doc.querySelectorAll("[style]").forEach((node) => {
-      node.setAttribute("style", sanitizeCss(node.getAttribute("style"), runScripts, rawBaseUrl));
-    });
-    doc.querySelectorAll("meta[http-equiv='refresh' i]").forEach((node) => node.remove());
-    if (!runScripts) {
-      doc.querySelectorAll("script,iframe,form,audio,video,source,track").forEach((node) => node.remove());
-      doc.querySelectorAll("*").forEach((node) => {
-        for (const attribute of [...node.attributes]) if (/^on/i.test(attribute.name)) node.removeAttribute(attribute.name);
-      });
-      doc.querySelectorAll("a").forEach((node) => { if (!(node.getAttribute("href") || "").startsWith("#")) node.removeAttribute("href"); });
-    } else {
-      doc.querySelectorAll("iframe[src]").forEach((node) => node.removeAttribute("src"));
-      doc.querySelectorAll("form").forEach((node) => node.removeAttribute("target"));
-      doc.querySelectorAll("audio[src],video[src],source[src],track[src]").forEach((node) => {
-        if (!/^(https:\/\/|data:|blob:)/i.test(node.getAttribute("src") || "")) node.removeAttribute("src");
-      });
-      doc.querySelectorAll("video[poster]").forEach((node) => {
-        if (!/^(https:\/\/|data:|blob:)/i.test(node.getAttribute("poster") || "")) node.removeAttribute("poster");
-      });
+    if (!active) {
+      doc.querySelectorAll('script,audio,video,track,svg animate,svg set').forEach(n => n.remove());
+      for (const form of doc.querySelectorAll('form')) form.replaceWith(...form.childNodes);
+      for (const node of doc.querySelectorAll('*')) {
+        for (const attr of [...node.attributes]) {
+          if (/^on|^(?:ping|target|formaction|action|download)$/i.test(attr.name)) node.removeAttributeNode(attr);
+          if (attr.name === 'xlink:href' && !attr.value.startsWith('#')) {
+            if (node.localName === 'image') node.setAttribute('href', attr.value);
+            node.removeAttributeNode(attr);
+          }
+        }
+      }
     }
-    const csp = doc.createElement("meta");
-    csp.httpEquiv = "Content-Security-Policy";
-    csp.content = runScripts
-      ? "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: http: data: blob:; style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data: blob:; media-src https: data: blob:; connect-src *; form-action *"
-      : "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:; form-action 'none'";
+    for (const node of doc.querySelectorAll('a,area')) {
+      const value = (node.getAttribute('href') || '').trim();
+      if (value.startsWith('#')) continue;
+      const target = relative(value, file.path);
+      if (target && !file.gist && GitHubHtmlPreview.HTML.test(target.path)) {
+        if (links.size < 100) links.add(target.path);
+        node.removeAttribute('href');
+      } else {
+        if (/^https:\/\//i.test(value) && external.size < 50) external.add(value);
+        node.removeAttribute('href');
+      }
+    }
+    for (const node of doc.querySelectorAll('link')) {
+      if (mode === 'local' || !node.relList?.contains('stylesheet')) { node.remove(); continue; }
+      const url = await resolve(node.getAttribute('href') || '', true);
+      if (url) node.setAttribute('href', url);
+      else node.remove();
+    }
+    for (const [selector, name] of [
+      ['img,script,audio,video,source,track,input', 'src'], ['video', 'poster'], ['image,use', 'href']
+    ]) {
+      for (const node of doc.querySelectorAll(selector)) {
+        if (!node.hasAttribute(name)) continue;
+        const value = await resolve(node.getAttribute(name));
+        if (value) node.setAttribute(name, value);
+        else node.removeAttribute(name);
+      }
+    }
+    for (const node of doc.querySelectorAll('source[srcset],img[srcset]')) {
+      const value = await srcset(node.getAttribute('srcset'), resolve);
+      if (value) node.setAttribute('srcset', value);
+      else node.removeAttribute('srcset');
+    }
+    if (mode !== 'local') {
+      for (const node of doc.querySelectorAll('style')) node.textContent = await rewriteCss(node.textContent, resolve);
+      for (const node of doc.querySelectorAll('[style]')) node.setAttribute('style', await rewriteCss(node.getAttribute('style'), resolve));
+    }
+    const create = tag => doc.createElementNS('http://www.w3.org/1999/xhtml', tag);
+    const csp = create('meta');
+    csp.setAttribute('http-equiv', 'Content-Security-Policy');
+    csp.setAttribute('content', active
+      ? "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: data: blob:; style-src 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data: blob:; media-src https: data: blob:; frame-src 'self'; connect-src https: wss: data: blob:; form-action 'none'; base-uri 'none'"
+      : "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data: blob:; form-action 'none'; base-uri 'none'");
     doc.head.prepend(csp);
-    if (runScripts) {
-      const reporter = doc.createElement("script");
-      // Resource error events intentionally report no HTTP status, so the UI must describe possible causes rather than claim a 429.
-      reporter.textContent = `addEventListener("error",(event)=>{const node=event.target;if(!(node instanceof Element))return;const url=node.currentSrc||node.src||node.href||node.poster;if(typeof url==="string"&&/^https?:/i.test(url))parent.postMessage({type:"ASSET_FAILURE",kind:node.localName,url},"*")},true);`;
+    if (active) {
+      const reporter = create('script');
+      reporter.textContent = '(' + report.toString() + ')()';
       csp.after(reporter);
     }
-    return `<!doctype html>\n${doc.documentElement.outerHTML}`;
+    inner = document.createElement('iframe');
+    inner.title = file.path;
+    inner.setAttribute('sandbox', active ? 'allow-scripts' : '');
+    inner.referrerPolicy = 'no-referrer';
+    if (xhtml) {
+      const xml = new XMLSerializer().serializeToString(doc.documentElement);
+      const url = URL.createObjectURL(new Blob([xml], { type: 'application/xhtml+xml' }));
+      inner.onload = () => URL.revokeObjectURL(url);
+      inner.src = url;
+    } else inner.srcdoc = '<!doctype html>\n' + doc.documentElement.outerHTML;
+    document.body.replaceChildren(inner);
+    send({ type: 'READY', links: [...links], external: [...external], skipped });
   }
 
-  let frame = null;
-  addEventListener("message", (event) => {
-    if (event.source === parent && event.data?.type === "RENDER" && typeof event.data.html === "string") {
-      frame = document.createElement("iframe");
-      frame.setAttribute("sandbox", event.data.runScripts ? "allow-scripts" : "");
-      frame.srcdoc = prepare(event.data.html, Boolean(event.data.runScripts), event.data.rawBaseUrl);
-      document.body.replaceChildren(frame);
-      return;
+  addEventListener('message', event => {
+    const data = event.data;
+    if (event.source === parent) {
+      if (data?.type === 'RENDER' && !started) {
+        started = true;
+        prepare(data).catch(() => send({ type: 'INVALID' }));
+      } else if (data?.type === 'RESOURCE' && waiting) {
+        const done = waiting;
+        waiting = null;
+        done(data.value);
+      } else if (data?.type === 'SYNC') inner?.contentWindow.postMessage(data, '*');
+    } else if (inner && event.source === inner.contentWindow) {
+      if (data?.type === 'FAIL' && typeof data.url === 'string' && typeof data.kind === 'string') {
+        send({ type: 'FAIL', url: data.url.slice(0, 2048), kind: data.kind.slice(0, 30) });
+      } else if (data?.type === 'SCROLL' && Number.isFinite(data.fraction)) {
+        send({ type: 'SCROLL', fraction: Math.max(0, Math.min(1, data.fraction)) });
+      }
     }
-    if (event.source !== frame?.contentWindow || event.data?.type !== "ASSET_FAILURE") return;
-    const { kind, url } = event.data;
-    if (typeof kind !== "string" || typeof url !== "string" || url.length > 2048 || !/^https?:\/\//i.test(url)) return;
-    parent.postMessage({ type: "ASSET_FAILURE", kind: kind.slice(0, 32), url }, "*");
   });
+  send({ type: 'BOOT' });
 })();

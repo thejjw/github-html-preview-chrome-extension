@@ -1,70 +1,55 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const manifest = require('../extension/manifest.json');
+const core = require('../extension/lib/core.js');
+global.GitHubHtmlPreview = core;
+require('../extension/lib/assets.js');
+require('../extension/lib/resources.js');
 
-const root = path.join(__dirname, "..");
-const manifest = JSON.parse(fs.readFileSync(path.join(root, "extension", "manifest.json"), "utf8"));
-const sandbox = fs.readFileSync(path.join(root, "extension", "sandbox.js"), "utf8");
-const sandboxHtml = fs.readFileSync(path.join(root, "extension", "sandbox.html"), "utf8");
-const previewHtml = fs.readFileSync(path.join(root, "extension", "preview.html"), "utf8");
-const previewJs = fs.readFileSync(path.join(root, "extension", "preview.js"), "utf8");
-const previewCss = fs.readFileSync(path.join(root, "extension", "preview.css"), "utf8");
-const background = fs.readFileSync(path.join(root, "extension", "background.js"), "utf8");
-
-test("manifest has a minimal permission surface", () => {
-  assert.deepEqual(manifest.permissions, ["storage", "declarativeNetRequestWithHostAccess"]);
-  assert.deepEqual(manifest.host_permissions, ["https://github.com/*"]);
-  assert.deepEqual(manifest.optional_host_permissions, ["https://raw.githubusercontent.com/*"]);
+test('no permanent access to Raw, Gist, arbitrary URLs, extension frames or cookies', () => {
+  assert.deepEqual(manifest.host_permissions, ['https://github.com/*']);
+  assert.deepEqual(manifest.optional_host_permissions.sort(), ['https://gist.github.com/*', 'https://gist.githubusercontent.com/*', 'https://raw.githubusercontent.com/*']);
   assert.equal(manifest.web_accessible_resources, undefined);
-  for (const permission of ["identity", "cookies", "tabs", "<all_urls>", "declarativeNetRequest"]) assert.ok(!manifest.permissions.includes(permission));
-});
-
-test("sandbox policy cannot acquire the extension origin", () => {
-  assert.match(manifest.content_security_policy.sandbox, /\bsandbox allow-scripts\b/);
+  for (const permission of ['identity','cookies','tabs','declarativeNetRequest']) assert.ok(!manifest.permissions.includes(permission));
   assert.doesNotMatch(manifest.content_security_policy.sandbox, /allow-same-origin/);
-  assert.deepEqual(manifest.sandbox.pages, ["sandbox.html"]);
-  assert.match(sandboxHtml, /iframe\{position:fixed;inset:0;width:100vw;height:100vh;border:0\}/);
-  assert.match(previewCss, /body \{[^}]*display: flex;[^}]*flex-direction: column/);
-  assert.match(previewCss, /#sandbox \{[^}]*flex: 1 1 auto;[^}]*min-height: 0/);
 });
 
-test("default renderer removes active and outbound content", () => {
-  assert.match(sandbox, /script,iframe,form/);
-  assert.match(sandbox, /startsWith\("#"\)/);
-  assert.match(sandbox, /meta\[http-equiv='refresh' i\]/);
-  assert.match(sandbox, /default-src 'none'/);
-  assert.match(sandbox, /event\.data\.runScripts \? "allow-scripts" : ""/);
+test('static broker refuses traversal, unsupported resources and oversized inputs before download', async () => {
+  let calls = 0;
+  const read = assetReader({ base: 'https://github.com/o/r', sha: 'a'.repeat(40) }, AbortSignal.abort());
+  const previous = global.fetch;
+  global.fetch = async () => { calls++; throw Error(); };
+  try {
+    for (const path of ['../secret.png','a/../b.png','/b.png','x%2Fy.jpg','a.js','a.css','a.png?x','a\\b.jpg','a'.repeat(1025)+'.png']) {
+      await assert.rejects(read(path, false));
+    }
+    assert.equal(calls, 0);
+  } finally { global.fetch = previous; }
 });
 
-test("script mode permits referenced scripts only after opt-in", () => {
-  assert.doesNotMatch(sandbox, /querySelectorAll\("script\[src\]"\)/);
-  assert.match(sandbox, /script-src 'unsafe-inline' 'unsafe-eval' https: http: data: blob:/);
-  assert.match(manifest.content_security_policy.sandbox, /script-src 'self' 'unsafe-inline' 'unsafe-eval' https: http: data: blob:/);
-  assert.match(manifest.content_security_policy.sandbox, /style-src 'self' 'unsafe-inline' https:/);
-  assert.match(manifest.content_security_policy.sandbox, /img-src https: data: blob:/);
-  assert.match(manifest.content_security_policy.sandbox, /font-src https: data: blob:/);
-  assert.match(manifest.content_security_policy.sandbox, /media-src https: data: blob:/);
-  assert.match(sandbox, /event\.data\.runScripts \? "allow-scripts" : ""/);
-  assert.match(sandbox, /GitHubHtmlPreview\.resolveAssetUrl/);
-  assert.match(sandbox, /rawBaseUrl/);
-  assert.match(previewJs, /rawBaseUrl: payload\.rawBaseUrl/);
-  assert.match(sandbox, /ASSET_FAILURE/);
-  assert.match(sandbox, /Resource error events intentionally report no HTTP status/);
-  assert.doesNotMatch(previewJs, /rate-limit|rate limit/i);
-  assert.doesNotMatch(previewJs, /setTimeout|setInterval/);
-  assert.match(previewJs, /chrome\.permissions\.request/);
-  assert.match(previewJs, /ENABLE_RAW_MIME_RULES/);
-  assert.match(previewJs, /DISABLE_RAW_MIME_RULES/);
-  assert.match(background, /GitHubRawMimeRules\.previewTabId/);
-  assert.match(background, /sender, chrome\.runtime\.getURL\("preview\.html"\)/);
-  assert.match(background, /chrome\.tabs\.onRemoved/);
+test('responsive candidates keep embedded commas and density descriptors', async () => {
+  const resolve = previewResources.resources({ path: 'docs/test.html', rawRoot: 'https://raw.example/' }, 'active');
+  const result = await previewResources.srcset('https://cdn.example/w_400,h_300/a.jpg 1x, ../b.png 2x', resolve);
+  assert.equal(result, 'https://cdn.example/w_400,h_300/a.jpg 1x, https://raw.example/b.png 2x');
+  const repo = previewResources.resources({ path: 'docs/test.html' }, 'repo', async path => path, assert.fail);
+  for (const gap of [' ', '']) {
+    assert.equal(await previewResources.srcset('a.png 1x,' + gap + 'b.png 2x', repo), 'docs/a.png 1x, docs/b.png 2x');
+  }
+  assert.equal(await repo(''), '');
+  assert.equal(await repo('icons.eot?#iefix'), '');
 });
 
-test("preview explains source and script risk accessibly", () => {
-  assert.match(previewJs, /filename\.title = payload\.sourceUrl/);
-  assert.match(previewHtml, /aria-describedby="scripts-warning"/);
-  assert.match(previewHtml, /Allow active content/);
-  assert.match(previewHtml, /path-relative GitHub raw resources/);
-  assert.match(previewHtml, /Use at your own risk\./);
+test('resolves nested CSS, keeps local SVG fragments and terminates import cycles', async () => {
+  const requests = [], failures = [];
+  const resolve = previewResources.resources({ path: 'docs/a.html' }, 'repo', async (path, css) => {
+    requests.push(path);
+    return css ? '@import"a.css";p{background:url(../images/x.png)}' : 'data:image/png;base64,AA';
+  }, (_, url) => failures.push(url));
+  const css = await previewResources.rewriteCss('@import url("/styles/a.css"); .x {fill:url(#gradient)}', resolve);
+  assert.match(css, /url\(#gradient\)/);
+  assert.deepEqual(requests, ['styles/a.css','images/x.png']);
+  assert.deepEqual(failures, ['a.css']);
+  const active = previewResources.resources({ path: 'index.html' }, 'active');
+  const input = '@import url("https://fonts.example/css?family=Inter:wght@400;700");h1{color:red}';
+  assert.equal(await previewResources.rewriteCss(input, active), input);
 });

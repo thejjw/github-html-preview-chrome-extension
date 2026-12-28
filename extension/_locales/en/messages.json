@@ -1,0 +1,167 @@
+{
+  "lang": {
+    "message": "en"
+  },
+  "preview": {
+    "message": "Preview HTML"
+  },
+  "previewTitle": {
+    "message": "Local HTML preview"
+  },
+  "loading": {
+    "message": "Loading preview…"
+  },
+  "source": {
+    "message": "View on GitHub"
+  },
+  "permalink": {
+    "message": "Copy permalink"
+  },
+  "share": {
+    "message": "Copy preview link"
+  },
+  "copied": {
+    "message": "Link copied"
+  },
+  "copyError": {
+    "message": "Could not copy the link."
+  },
+  "latest": {
+    "message": "Get latest"
+  },
+  "reload": {
+    "message": "Reload revision"
+  },
+  "local": {
+    "message": "Local only"
+  },
+  "repo": {
+    "message": "Repository assets"
+  },
+  "active": {
+    "message": "Active content"
+  },
+  "mode": {
+    "message": "Rendering mode"
+  },
+  "warning": {
+    "message": "Scripts can send this document to external servers. Only run code you trust."
+  },
+  "repoHint": {
+    "message": "Loads static files from this GitHub revision. Scripts stay off."
+  },
+  "permission": {
+    "message": "GitHub Raw access is needed for repository assets."
+  },
+  "rawDenied": {
+    "message": "Raw CSS or JavaScript may not load without GitHub Raw access."
+  },
+  "allow": {
+    "message": "Continue"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "compare": {
+    "message": "Compare"
+  },
+  "closeCompare": {
+    "message": "End comparison"
+  },
+  "other": {
+    "message": "Earlier revision or GitHub file URL"
+  },
+  "before": {
+    "message": "Before"
+  },
+  "after": {
+    "message": "After"
+  },
+  "sync": {
+    "message": "Sync scroll"
+  },
+  "fullscreen": {
+    "message": "Fullscreen"
+  },
+  "exitFullscreen": {
+    "message": "Exit fullscreen"
+  },
+  "width": {
+    "message": "Viewport width"
+  },
+  "custom": {
+    "message": "Custom"
+  },
+  "full": {
+    "message": "Full width"
+  },
+  "resize": {
+    "message": "Drag to resize"
+  },
+  "reuse": {
+    "message": "Reuse preview tab"
+  },
+  "options": {
+    "message": "More options"
+  },
+  "failures": {
+    "message": "Resources unavailable or blocked"
+  },
+  "retry": {
+    "message": "Retry"
+  },
+  "pages": {
+    "message": "Linked pages"
+  },
+  "back": {
+    "message": "Back"
+  },
+  "gist": {
+    "message": "Allow Gist access"
+  },
+  "files": {
+    "message": "Gist files"
+  },
+  "expired": {
+    "message": "This preview has expired. Open the file on GitHub again."
+  },
+  "binary": {
+    "message": "Cannot preview binary files."
+  },
+  "large": {
+    "message": "The file exceeds the preview size limit."
+  },
+  "empty": {
+    "message": "This file is empty."
+  },
+  "incomplete": {
+    "message": "GitHub did not provide complete source for this revision."
+  },
+  "invalid": {
+    "message": "Invalid HTML or XHTML document."
+  },
+  "unavailable": {
+    "message": "Could not open this file. Check the GitHub URL and your access."
+  },
+  "timeout": {
+    "message": "The preview timed out. Retry or open on GitHub."
+  },
+  "compareError": {
+    "message": "Cannot load the comparison file. Check the revision or URL."
+  },
+  "git": {
+    "message": "This link opens a local preview for people who have the extension and repository access."
+  },
+  "skipped": {
+    "message": "Scripts and external resources are off. Choose a rendering mode to load them."
+  },
+  "external": {
+    "message": "External links"
+  },
+  "open": {
+    "message": "Open in a new tab"
+  },
+  "noBase": {
+    "message": "Could not load an earlier version at this path."
+  }
+}

@@ -1,103 +1,116 @@
 // SPDX-License-Identifier: zlib-acknowledgement
 // Copyright (c) 2026 Jaewoo Jeon (@thejjw)
-
-(function () {
-  "use strict";
-  const BUTTON_ID = "github-local-html-preview-button";
-  const BUTTON_WRAPPER_ID = "github-local-html-preview-wrapper";
-  const JSON_SELECTOR = "script[data-target='react-app.embeddedData'], script[type='application/json']";
-  const LINE_SELECTORS = ["[data-testid='code-cell']", "td.blob-code", ".react-code-line-contents"];
+(() => {
+  'use strict';
+  const core = GitHubHtmlPreview, t = previewMessage;
+  const marker = 'data-local-html-preview';
   let scheduled = false;
+  let previous = '', shared = '';
 
-  function embeddedTexts(doc) {
-    return [...doc.querySelectorAll(JSON_SELECTOR)].map((node) => node.textContent);
-  }
-
-  function visibleSource(doc) {
-    for (const selector of LINE_SELECTORS) {
-      const lines = [...doc.querySelectorAll(selector)];
-      if (lines.length) return GitHubHtmlPreview.validateHtml(lines.map((line) => line.textContent).join("\n"));
-    }
-    return null;
-  }
-
-  async function extractSource() {
-    let source = GitHubHtmlPreview.extractFromJsonTexts(embeddedTexts(document));
-    if (source) return source;
-    const response = await fetch(location.href, { credentials: "same-origin", headers: { Accept: "text/html" } });
-    if (response.ok) {
-      const fetched = new DOMParser().parseFromString(await response.text(), "text/html");
-      source = GitHubHtmlPreview.extractFromJsonTexts(embeddedTexts(fetched));
-      if (source) return source;
-    }
-    source = visibleSource(document);
-    if (source) return source;
-    throw new Error("Complete HTML source is unavailable. The file may be truncated, binary, too large, or GitHub's page format may have changed.");
-  }
-
-  async function preview(button, page) {
-    const label = button.querySelector("[data-component='text']") || button;
-    const original = label.textContent;
-    button.setAttribute("aria-disabled", "true");
-    button.style.pointerEvents = "none";
-    label.textContent = "Loading...";
+  async function open(url, before, button) {
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
     try {
-      const html = await extractSource();
-      console.debug("GitHub Local HTML Preview: sending preview", {
-        sourceUrl: location.href,
-        filename: page.filename,
-        htmlCharacters: html.length,
-      });
-      const response = await chrome.runtime.sendMessage({ type: "OPEN_PREVIEW", payload: { html, filename: page.filename, sourceUrl: location.href, createdAt: Date.now() } });
-      if (!response?.ok) throw new Error(response?.error || "The preview could not be opened.");
-    } catch (error) {
-      console.error("GitHub Local HTML Preview failed", error);
-      alert(`Local HTML preview: ${error.message}`);
-    } finally {
-      button.removeAttribute("aria-disabled");
-      button.style.pointerEvents = "";
-      label.textContent = original;
-    }
+      const result = await chrome.runtime.sendMessage({ type: 'OPEN', url, before });
+      if (!result?.ok) throw Error();
+    } catch {
+      const notice = document.createElement('span');
+      notice.setAttribute('role', 'alert');
+      notice.textContent = t('unavailable');
+      (button?.parentElement || document.body).append(notice);
+      setTimeout(() => notice.remove(), 8000);
+    } finally { if (button) button.disabled = false; }
   }
 
-  function findRawControl() {
-    return [...document.querySelectorAll("a, button")].find((node) => node.textContent.trim() === "Raw" || /\/raw\//.test(node.getAttribute("href") || ""));
+  function attach(parent, url, before, after) {
+    if (!parent || !core.parseBlobUrl(url)) return;
+    const existing = parent.querySelector('[' + marker + ']');
+    const identity = url + '|' + (before || '');
+    if (existing?.getAttribute(marker) === identity) return;
+    existing?.remove();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-sm ml-1';
+    button.setAttribute(marker, identity);
+    button.textContent = t(before ? 'compare' : 'preview');
+    const page = location.pathname;
+    button.addEventListener('click', event => {
+      if (event.isTrusted && location.pathname === page) open(url, before, button);
+    });
+    if (after) after.after(button);
+    else parent.append(button);
   }
 
   function reconcile() {
     scheduled = false;
-    const page = GitHubHtmlPreview.parseBlobUrl(location.href);
-    const existing = document.getElementById(BUTTON_ID);
-    if (!page) { document.getElementById(BUTTON_WRAPPER_ID)?.remove(); return; }
-    if (existing?.dataset.sourceUrl === location.href) return;
-    document.getElementById(BUTTON_WRAPPER_ID)?.remove();
-    const raw = findRawControl();
-    if (!raw?.parentElement) return;
-    // Clone GitHub's current Raw control and its ButtonGroup item to preserve native layout.
-    const wrapper = raw.parentElement.cloneNode(false);
-    const button = raw.cloneNode(true);
-    wrapper.id = BUTTON_WRAPPER_ID;
-    button.id = BUTTON_ID;
-    button.dataset.sourceUrl = location.href;
-    button.setAttribute("href", "#");
-    button.setAttribute("role", "button");
-    button.removeAttribute("data-testid");
-    const label = button.querySelector("[data-component='text']") || button;
-    label.textContent = "Preview";
-    button.addEventListener("click", (event) => { event.preventDefault(); preview(button, page); });
-    wrapper.append(button);
-    raw.parentElement.insertAdjacentElement("afterend", wrapper);
+    if (previous !== location.pathname) {
+      previous = location.pathname;
+      document.querySelectorAll('[' + marker + ']').forEach(el => el.remove());
+      shared = '';
+    }
+    const page = core.parseBlobUrl(location.href);
+    if (page) {
+      const raw = document.querySelector('a[data-testid="raw-button"], a[data-testid="raw-file-button"], a[href*="/raw/"], #raw-url');
+      if (raw) attach(raw.parentElement, page.sourceUrl, '', raw);
+      if (location.hash === '#htmlpreview' && shared !== page.sourceUrl) {
+        shared = page.sourceUrl;
+        history.replaceState(history.state, '', location.pathname + location.search);
+        open(page.sourceUrl);
+      }
+      return;
+    }
+    if (/\/(pull\/\d+|commit\/|compare\/)/.test(location.pathname)) {
+      // GitHub supplies the actual diff range, which can differ from the current base tip.
+      const toc = document.querySelector('details-menu[src*="/show_toc?"]');
+      const range = toc && new URL(toc.getAttribute('src'), location.origin).searchParams;
+      const base = range?.get('sha1'), head = range?.get('sha2');
+      const repo = location.origin + '/' + location.pathname.split('/').slice(1, 3).join('/');
+      for (const file of document.querySelectorAll('.js-file, [data-file-path], [data-testid="diff-file"]')) {
+        const header = file.querySelector('.file-header, [data-testid="file-header"], [data-testid="diff-file-header"]');
+        if (!header) continue;
+        const path = header.dataset.path || file.dataset.filePath || file.dataset.tagsearchPath;
+        const link = Array.from(header.querySelectorAll('a[href*="/blob/"]')).find(a => {
+          const parsed = core.parseBlobUrl(a.href);
+          return path && parsed?.target?.slice(41) === path && core.SHA.test(parsed.target.slice(0, 40));
+        });
+        const parent = header.querySelector('.file-info') || header;
+        const previousPath = header.dataset.oldPath || file.dataset.oldPath || path;
+        const original = core.SHA.test(base) && previousPath && repo + '/blob/' + base + '/' + core.encodePath(previousPath);
+        if (header.dataset.fileDeleted === 'true' && original) attach(parent, original);
+        else if (link) {
+          const compare = original && core.parseBlobUrl(link.href).target.startsWith(head + '/') &&
+            header.dataset.fileAdded !== 'true';
+          attach(parent, link.href, compare ? original : '');
+        }
+      }
+    } else {
+      for (const cell of document.querySelectorAll('td.react-directory-row-name-cell-large-screen, td.react-directory-row-name-cell-small-screen, td.content')) {
+        const link = cell.querySelector('a[href*="/blob/"]');
+        if (link) attach(cell, link.href);
+      }
+    }
   }
 
   function schedule() {
     if (scheduled) return;
     scheduled = true;
-    setTimeout(reconcile, 50);
+    setTimeout(reconcile, 60);
   }
-
-  document.addEventListener("turbo:load", schedule);
-  document.addEventListener("turbo:render", schedule);
-  window.addEventListener("popstate", schedule);
+  for (const event of ['turbo:load', 'turbo:render', 'soft-nav:end']) document.addEventListener(event, schedule);
+  for (const event of ['popstate', 'hashchange']) window.addEventListener(event, schedule);
   new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
   schedule();
+
+  // Same-origin fallback when Chrome blocks cookies in extension-initiated requests.
+  chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message.type !== 'SOURCE' || !sender.url?.startsWith(chrome.runtime.getURL('preview.html?'))) return;
+    const page = core.parseBlobUrl(message.url);
+    if (!page || page.gist) return;
+    if (message.initial && page.sourceUrl === core.parseBlobUrl(location.href)?.sourceUrl) {
+      const texts = Array.from(document.querySelectorAll('script[data-target="react-app.embeddedData"]'), node => node.textContent);
+      try { reply(core.extractSource(texts, page)); return; } catch { /* Fall through to a fresh response. */ }
+    }
+    core.fetchSource(message.url, AbortSignal.timeout(18000)).then(reply, () => reply(null));
+    return true;
+  });
 })();

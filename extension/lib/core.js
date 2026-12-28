@@ -1,100 +1,105 @@
 // SPDX-License-Identifier: zlib-acknowledgement
 // Copyright (c) 2026 Jaewoo Jeon (@thejjw)
-
-(function (root, factory) {
-  const api = factory();
-  if (typeof module === "object" && module.exports) module.exports = api;
-  else root.GitHubHtmlPreview = api;
-})(typeof globalThis === "object" ? globalThis : this, function () {
-  "use strict";
-
+(function (root) {
+  'use strict';
   const MAX_HTML_BYTES = 5 * 1024 * 1024;
-  const MAX_FILENAME_LENGTH = 255;
-  const RAW_LINE_KEYS = new Set(["rawLines", "rawBlob"]);
+  const SHA = /^[a-f0-9]{40}$/i;
+  const HTML = /\.x?html?$|\.htm$/i;
+  const encodePath = path => path.split('/').map(encodeURIComponent).join('/');
 
-  /** Return blob metadata for a supported github.com HTML URL. */
+  /** Accept only canonical GitHub file routes, without credentials or tracking data. */
   function parseBlobUrl(value) {
-    let url;
-    try { url = new URL(value); } catch { return null; }
-    if (url.protocol !== "https:" || url.hostname !== "github.com") return null;
-    const parts = url.pathname.split("/").filter(Boolean);
-    if (parts.length < 5 || parts[2] !== "blob") return null;
-    const filename = decodeURIComponent(parts.at(-1));
-    if (!/\.html?$/i.test(filename)) return null;
-    const rawBaseUrl = `https://raw.githubusercontent.com/${parts.slice(0, 2).join("/")}/${parts.slice(3, -1).join("/")}/`;
-    return { filename, sourceUrl: `${url.origin}${url.pathname}${url.search}${url.hash}`, rawBaseUrl };
+    try {
+      const url = new URL(value);
+      if (url.username || url.password || url.protocol !== 'https:' || url.port) return null;
+      const parts = url.pathname.slice(1).split('/').map(decodeURIComponent);
+      if (parts.some(part => !part || /[\\\x00-\x1f]/.test(part))) return null;
+      const [owner, repo, action] = parts;
+      if (!/^[\w.-]+$/.test(owner)) return null;
+      if (url.hostname === 'gist.github.com' && /^[a-f0-9]{5,64}$/i.test(repo) &&
+          (parts.length === 2 || (parts.length === 3 && SHA.test(action)))) {
+        const base = url.origin + '/' + owner + '/' + repo;
+        const anchor = url.hash.replace(/^#htmlpreview-?/, '#').replace(/^#$/, '');
+        return { gist: true, base, sha: action, anchor, sourceUrl: base + (action ? '/' + action : '') + anchor };
+      }
+      if (url.hostname !== 'github.com' || !/^[\w.-]+$/.test(repo) || action !== 'blob' || parts.length < 5) return null;
+      const filename = parts.at(-1);
+      if (!HTML.test(filename) || filename.length > 255) return null;
+      return { filename, base: url.origin + '/' + owner + '/' + repo, owner, repo,
+        target: parts.slice(3).join('/'), sourceUrl: url.origin + url.pathname };
+    } catch { return null; }
   }
 
-  /** Resolve a path-relative asset URL against a validated GitHub raw directory. */
-  function resolveAssetUrl(value, rawBaseUrl) {
-    if (typeof value !== "string") return value;
-    const url = value.trim();
-    if (!url || url.startsWith("#") || url.startsWith("/") || /^[a-z][a-z\d+.-]*:/i.test(url)) return value;
-    try { return new URL(url, rawBaseUrl).href; } catch { return value; }
-  }
-
-  /** Measure a string as UTF-8 without depending on browser-only globals. */
-  function byteLength(value) {
-    return typeof TextEncoder === "function"
-      ? new TextEncoder().encode(value).length
-      : Buffer.byteLength(value, "utf8");
-  }
-
-  /** Validate complete HTML before it crosses an extension message boundary. */
+  /** Reject incomplete or oversized text before rendering. */
   function validateHtml(html) {
-    if (typeof html !== "string" || html.length === 0) throw new Error("GitHub did not provide HTML source for this file.");
-    if (html.includes("\u0000")) throw new Error("This file appears to be binary, not HTML.");
-    if (byteLength(html) > MAX_HTML_BYTES) throw new Error("This HTML file is larger than the 5 MB preview limit.");
+    if (typeof html !== 'string' || !html.length) throw Error('empty');
+    if (html.includes('\0')) throw Error('binary');
+    if (html.length > MAX_HTML_BYTES || new TextEncoder().encode(html).length > MAX_HTML_BYTES) throw Error('large');
     return html;
   }
 
-  // GitHub's React payload is undocumented, so recursively recognize only guarded line arrays.
-  function findRawLines(value, seen) {
-    if (!value || typeof value !== "object" || seen.has(value)) return null;
-    seen.add(value);
-    if (value.isTruncated === true || value.truncated === true) throw new Error("GitHub reports that this file is truncated.");
-    if (value.isBinary === true || value.binary === true) throw new Error("GitHub reports that this file is binary.");
-    for (const [key, child] of Object.entries(value)) {
-      if (RAW_LINE_KEYS.has(key) && Array.isArray(child) && child.every((line) => typeof line === "string")) return child;
-    }
-    for (const child of Object.values(value)) {
-      const found = findRawLines(child, seen);
-      if (found) return found;
-    }
-    return null;
-  }
-
-  /** Extract complete source from GitHub's embedded JSON script elements. */
-  function extractFromJsonTexts(texts) {
-    let schemaError = null;
+  /** Read only matching GitHub blob layouts, never a partial set of visible lines. */
+  function extractSource(texts, page) {
     for (const text of texts) {
-      if (typeof text !== "string" || !text.trim()) continue;
-      try {
-        const lines = findRawLines(JSON.parse(text), new Set());
-        if (lines) return validateHtml(lines.join("\n"));
-      } catch (error) {
-        if (/truncated|binary|5 MB/.test(error.message)) throw error;
-        schemaError = error;
+      let data;
+      try { data = JSON.parse(text).payload; } catch { continue; }
+      const layout = data?.codeViewLayoutRoute || data;
+      const file = data?.codeViewBlobLayoutRoute || data;
+      const repo = layout?.repo, path = file?.path, ref = file?.refInfo, blob = file?.blob;
+      if (!blob || !repo || !path || !SHA.test(ref?.currentOid)) continue;
+      const requested = page.target.slice(0, -path.length - 1);
+      const alias = ref.name === ref.currentOid && page.target.endsWith('/' + path) &&
+        (requested === 'HEAD' || (/^[a-f0-9]{7,40}$/i.test(requested) && ref.name.startsWith(requested.toLowerCase())));
+      if (String(repo.ownerLogin).toLowerCase() !== page.owner.toLowerCase() ||
+          String(repo.name).toLowerCase() !== page.repo.toLowerCase() ||
+          (layout.path && layout.path !== path) ||
+          (layout.refInfo?.currentOid && layout.refInfo.currentOid !== ref.currentOid) ||
+          (!alias && page.target !== ref.name + '/' + path) || (SHA.test(ref.name) && ref.name !== ref.currentOid)) continue;
+      const styled = data['codeViewBlobLayoutRoute.StyledBlob'] || blob;
+      for (const part of [data, file, blob, styled]) {
+        if (part.truncated || part.isTruncated || part.headerInfo?.isGitLfs) throw Error('incomplete');
+        if (part.binary || part.isBinary) throw Error('binary');
       }
+      const lines = styled.rawLines || blob.rawLines || blob.rawBlob;
+      if (!Array.isArray(lines) || !lines.every(line => typeof line === 'string')) throw Error('incomplete');
+      const sha = ref.currentOid;
+      return { ...page, path, sha, html: validateHtml(lines.join('\n')),
+        pinned: page.base + '/blob/' + sha + '/' + encodePath(path),
+        rawRoot: 'https://raw.githubusercontent.com/' + page.owner + '/' + page.repo + '/' + sha + '/' };
     }
-    if (schemaError && texts.length === 1) throw new Error("GitHub's embedded file data could not be parsed.");
-    return null;
+    throw Error('incomplete');
   }
 
-  /** Validate an OPEN_PREVIEW request from a GitHub content script. */
-  function validateOpenMessage(message, senderUrl) {
-    if (!message || message.type !== "OPEN_PREVIEW" || typeof message.payload !== "object") return null;
-    let sender;
-    try { sender = new URL(senderUrl); } catch { return null; }
-    if (sender.protocol !== "https:" || sender.hostname !== "github.com") return null;
-    const { html, filename, sourceUrl, createdAt } = message.payload;
-    const source = parseBlobUrl(sourceUrl);
-    // sender.url remains tied to the content-script document across GitHub soft navigations.
-    if (!source || filename !== source.filename || filename.length > MAX_FILENAME_LENGTH) return null;
-    if (!Number.isFinite(createdAt) || Math.abs(Date.now() - createdAt) > 60_000) return null;
-    try { validateHtml(html); } catch { return null; }
-    return { html, filename, sourceUrl, createdAt, rawBaseUrl: source.rawBaseUrl };
+  /** Bound actual downloaded bytes, including decoded compressed responses. */
+  async function download(url, signal, limit, charge = () => {}) {
+    const response = await fetch(url, { credentials: 'include', cache: 'no-store', referrerPolicy: 'no-referrer', signal });
+    if (!response.ok || !response.body) throw Error('unavailable');
+    const reader = response.body.getReader(), chunks = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        size += value.length;
+        charge(value.length);
+        if (size > limit) throw Error('large');
+        chunks.push(value);
+      }
+    } catch (error) { await reader.cancel(); throw error; }
+    return { data: new Blob(chunks), url: new URL(response.url), type: response.headers.get('content-type') || '' };
   }
 
-  return { MAX_HTML_BYTES, parseBlobUrl, resolveAssetUrl, validateHtml, extractFromJsonTexts, validateOpenMessage };
-});
+  /** Fetch the requested file rather than trusting state left by soft navigation. */
+  async function fetchSource(value, signal) {
+    const page = parseBlobUrl(value);
+    if (!page || page.gist) throw Error('unavailable');
+    const { data, url } = await download(page.sourceUrl, signal, 32 * 1024 * 1024);
+    if (parseBlobUrl(url)?.sourceUrl !== page.sourceUrl) throw Error('unavailable');
+    const texts = Array.from((await data.text()).matchAll(/<script\b[^>]*\btype=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi), m => m[1]);
+    return extractSource(texts, page);
+  }
+
+  const api = { parseBlobUrl, validateHtml, extractSource, fetchSource, download, encodePath, MAX_HTML_BYTES, SHA, HTML };
+  if (typeof module === 'object') module.exports = api;
+  else root.GitHubHtmlPreview = api;
+})(globalThis);
