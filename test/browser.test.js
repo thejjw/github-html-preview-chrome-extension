@@ -233,6 +233,7 @@ test('failed refresh preserves running panes; comparisons, sections and notes fo
   assert.match(await page.locator('#changes').innerText(), /Original/);
   await page.selectOption('#tool', 'summary');
   await page.fill('#notes', 'Check colors');
+  await page.check('#checked');
   const summary = await page.innerText('#result');
   for (const value of [sha, old, 'Check colors', 'px']) assert.ok(summary.includes(value));
   await page.selectOption('#layout', 'flip');
@@ -242,6 +243,7 @@ test('failed refresh preserves running panes; comparisons, sections and notes fo
   await page.locator('#opacity').fill('35');
   assert.equal(await page.locator('section[data-pane="1"]').evaluate(node => node.style.opacity), '0.35');
   assert.equal(await original.textContent(), 'Original');
+  await page.click('#collapse');
   await page.fill('#height', '3000');
   await page.press('#height', 'Tab');
   await page.locator('section[data-pane="1"]').evaluate(node => { node.scrollTop = 280; });
@@ -294,6 +296,7 @@ test('shared comparisons require a click; presentation controls never grant trus
   assert.ok(await body(page, 1).getByText('Results').evaluate(() => scrollY > 0));
   const reads = requests.length;
   await page.click('#compare');
+  await page.click('#collapse');
   await page.waitForSelector('#dual:enabled');
   assert.equal(requests.length, reads);
   await page.click('#dual');
@@ -352,6 +355,7 @@ test('isolates drafts across pinned documents, protects reused tabs and lets rev
   assert.ok(await page.isVisible('#forward'));
   const state = await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.session.get(null));
   assert.equal(Object.values(state)[0].dirty, true);
+  assert.equal(await page.evaluate(async () => (await chrome.tabs.getCurrent()).autoDiscardable), false);
   assert.doesNotMatch(JSON.stringify(state), /Private draft|Another note/);
   await page.click('#forward');
   await page.waitForSelector('#mode:enabled, #retry:visible');
@@ -367,6 +371,8 @@ test('isolates drafts across pinned documents, protects reused tabs and lets rev
   await page.click('button[value=ok]');
   await page.waitForSelector('#mode:enabled');
   await body(page).getByText('Interactive').waitFor();
+  await page.setViewportSize({ width: 980, height: 680 });
+  assert.equal(await page.locator('header .group').evaluate(n => n.getBoundingClientRect().right <= document.querySelector('#sizing').getBoundingClientRect().left), true);
   await page.click('#stopAll');
   await page.waitForSelector('#mode:enabled');
   await body(page).getByText('Report').waitFor();
@@ -376,6 +382,7 @@ test('isolates drafts across pinned documents, protects reused tabs and lets rev
   await page.waitForSelector('#mode:enabled');
   assert.equal(await page.inputValue('#notes'), '');
   assert.equal(await page.locator('#drafts option').count(), 1);
+  await page.waitForFunction(async () => (await chrome.tabs.getCurrent()).autoDiscardable);
 });
 
 test('site paths, health, breakpoints, navigation and accessible resize controls', async t => {
@@ -412,9 +419,9 @@ test('site paths, health, breakpoints, navigation and accessible resize controls
   await page.waitForFunction(() => document.querySelector('#second').value === '769');
   assert.equal(await page.inputValue('#custom'), '767');
   await page.click('#collapse');
-  assert.ok(await page.isHidden('#sizing'));
+  assert.ok(await page.isHidden('#advanced'));
   await page.press('#collapse', 'Enter');
-  assert.ok(await page.isVisible('#sizing'));
+  assert.ok(await page.isVisible('#advanced'));
   await page.keyboard.press('Alt+KeyR');
   assert.ok(await page.isVisible('#resourceFilter'));
   await page.keyboard.press('Escape');
@@ -443,6 +450,128 @@ test('react diff rows can load late or disappear without forgetting discovered f
   assert.match(await page.getAttribute('#source','href'), /file%2B%40\.html/);
   assert.match(await page.getAttribute('#previousSource','href'), /old\.html/);
 });
+test('inaccessible base needs an explicit file-only review and unknown PR origin stays visible', async t => {
+  const { ctx, tab } = await setup(t);
+  await ctx.route(root + '/blob/' + old + '/**', route => route.fulfill({ status: 404 }));
+  await tab.goto(root + '/pull/1/files');
+  const page = await open(ctx, tab);
+  await page.selectOption('#mode', 'active');
+  assert.match(await page.innerText('#explain'), /may come from a fork/);
+  await page.click('#cancel');
+  await page.keyboard.press('Alt+KeyM');
+  assert.ok(await page.isDisabled('#checked'));
+  await page.fill('#notes','Cannot compare');
+  await page.click('#dismiss');
+  await page.waitForSelector('#checked:enabled');
+  await page.check('#checked');
+  assert.match(await page.innerText('#queue'), /Reviewed/);
+});
+test('CSS-only PR: pinned page, fork disclosure, atomic cancellation and byte changes', async t => {
+  const { ctx, tab } = await setup(t, true);
+  const pr = root + '/pull/3/files';
+  const payload = { pullRequest: { number: 3, baseRepository: { nameWithOwner: 'sample/demo' },
+    headRepository: { nameWithOwner: 'other/fork' }, headRefOid: sha, mergeBaseOid: old } };
+  await ctx.route(pr, route => route.fulfill({ contentType: 'text/html', body:
+    '<main><script data-target="react-app.embeddedData" type="application/json">' + JSON.stringify({ payload }) +
+    '</script><div class="file-header" data-path="style.css"></div></main>' }));
+  await tab.goto(pr);
+  tab.once('dialog', dialog => dialog.accept('/docs/styled.html'));
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-compare-page]')]);
+  await page.waitForSelector('#beforeMode:enabled');
+  assert.match(await page.getAttribute('#previousSource','href'), new RegExp(old));
+  await page.selectOption('#mode','active');
+  assert.match(await page.innerText('#explain'), /Fork: other\/fork/);
+  await page.click('#cancel');
+  const network = await ctx.newCDPSession(page);
+  await network.send('Fetch.enable', { patterns: [root + '/raw/*', raw + '*'].map(urlPattern => ({ urlPattern })) });
+  let hold = true, started;
+  const waiting = new Promise(resolve => { started = resolve; });
+  network.on('Fetch.requestPaused', async ({ requestId, request }) => {
+    if (hold) { started(); return; }
+    const redirect = request.url.startsWith(root);
+    await network.send('Fetch.fulfillRequest', { requestId, responseCode: redirect ? 302 : 200,
+      responseHeaders: redirect ? [{ name: 'Location', value: request.url.replace(root + '/raw/', raw) }] : [{ name: 'Content-Type', value: 'text/plain' }],
+      body: Buffer.from(redirect ? '' : request.url.includes(old) ? 'h1{color:red}' : 'h1{color:green}').toString('base64') });
+  });
+  async function both() {
+    await page.getByRole('button', { name: 'Load repository assets for both' }).click();
+    await page.click('button[value=ok]');
+  }
+  await both();
+  await waiting;
+  await page.click('#stop');
+  for (const id of ['beforeMode','mode']) assert.equal(await page.inputValue('#' + id), 'local');
+  hold = false;
+  await both();
+  await page.waitForSelector('#mode:enabled');
+  for (const id of ['beforeMode','mode']) assert.equal(await page.inputValue('#' + id), 'repo');
+  await page.click('#commands');
+  await page.fill('#searchCommands','document changes');
+  await page.press('#searchCommands','Enter');
+  assert.match(await page.innerText('#changes'), /style.css · Bytes differ/);
+  assert.equal(await body(page, 1).locator('h1').evaluate(n => getComputedStyle(n).color), 'rgb(0, 128, 0)');
+});
+
+test('reviews follow the exact pair, content edits and unique source locations', async t => {
+  const { ctx, tab } = await setup(t);
+  await ctx.route(root + '/blob/**', route => {
+    const url = route.request().url(), prior = url.includes(old);
+    const value = prior ? 'Before' : 'After';
+    const doc = ['<head><title>Test</title><script>void 0</script></head><h2 id="intro">' + value + '</h2>',
+      '<p>' + value + ' paragraph</p>', '<ul><li>' + value + ' item<ul><li>same</li></ul></li></ul>',
+      '<a href="/' + value + '?secret=42">Questions?</a>', '<img alt="' + value + '">',
+      '<table><tr><td><div>' + value + ' cell</div></td></tr></table>', '<p>A' + (prior ? '  ' : ' ') + 'B</p>',
+      '<p>' + value + ' twice</p>', '<p>' + value + ' twice</p>', '<footer>' + value + ' footer</footer>',
+      '<section><h2 id="install">Install</h2>' + value + ' instructions</section>'].join('\n');
+    const original = blob(url, sha), rawLines = original.match(/"rawLines":\[.*?\]/)[0];
+    return route.fulfill({ contentType: 'text/html', body: original.replace(rawLines,
+      '"rawLines":' + JSON.stringify(doc.split('\n')).replaceAll('<','\\u003c')) });
+  });
+  await tab.goto(source);
+  const page = await open(ctx, tab);
+  async function compare(rev) {
+    await page.click('#compare');
+    await page.fill('#other', rev);
+    await page.press('#other','Enter');
+    await page.waitForSelector('#beforeMode:enabled');
+  }
+  await compare(old);
+  await page.keyboard.press('Alt+KeyK');
+  await page.press('#searchCommands','Escape');
+  assert.ok(await page.isHidden('#palette'));
+  await page.keyboard.press('Alt+KeyM');
+  await page.fill('#notes','Keep these notes');
+  await page.check('#checked');
+  await page.selectOption('#tool','changes');
+  const changes = await page.innerText('#changes');
+  for (const part of ['Heading: After','After paragraph','Before item','Questions? → /After','alt="Before"','Before cell']) assert.ok(changes.includes(part), changes);
+  assert.equal(changes.match(/Before cell/g)?.length, 1);
+  assert.equal(changes.match(/After cell/g)?.length, 1);
+  assert.match(changes, /After footer/);
+  assert.match(changes, /Install[\s\S]*After instructions/);
+  assert.doesNotMatch(changes,/secret=42|Paragraph: A B/);
+  await page.uncheck('#changes input');
+  assert.match(await page.innerText('#changes'), /Paragraph: A B/);
+  for (const [text, hash] of [['After paragraph','#L2'], ['After twice','']]) {
+    const [opened] = await Promise.all([ctx.waitForEvent('page'), page.locator('#changes .inserted').filter({ hasText: text }).first().locator('button').click()]);
+    assert.equal(new URL(opened.url()).hash, hash);
+    await opened.close();
+  }
+  await page.click('#compare');
+  await page.waitForSelector('#mode:enabled');
+  await compare('c'.repeat(40));
+  await page.selectOption('#tool','summary');
+  assert.equal(await page.inputValue('#notes'),'Keep these notes');
+  assert.equal(await page.isChecked('#checked'),false);
+  assert.match(await page.innerText('#priorReview'), new RegExp(old));
+  // Chromium's permission API rejects extension origins. Use only this disposable profile.
+  await ctx.grantPermissions(['clipboard-read','clipboard-write']);
+  await page.bringToFront();
+  await page.click('#copyAll');
+  const report = await page.evaluate(() => navigator.clipboard.readText());
+  assert.ok(report.includes('[ ]') && report.includes('c'.repeat(40)) && !report.includes(old));
+});
+
 test('pre-granted host fixture loads pinned styles without scripts and resolves Gist revision', async t => {
   const { ctx, tab, requests } = await setup(t, true);
   await tab.goto(root + '/blob/main/docs/styled.html');
@@ -468,6 +597,7 @@ test('pre-granted host fixture loads pinned styles without scripts and resolves 
   const heading = body(page).getByText('Styled');
   assert.equal(await heading.evaluate(node => getComputedStyle(node).color), 'rgb(1, 2, 3)', requests.join(', '));
   assert.ok(!JSON.stringify(await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.session.get(null))).includes('temporary'));
+  await page.click('#collapse');
   await page.click('#dual');
   await page.waitForSelector('#second:visible');
   await page.click('summary');
