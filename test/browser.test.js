@@ -10,10 +10,12 @@ const sha = 'a'.repeat(40), old = 'b'.repeat(40);
 const root = 'https://github.com/sample/demo';
 const raw = 'https://raw.githubusercontent.com/sample/demo/';
 const source = root + '/blob/main/docs/index.html';
-const html = '<style>h1{color:navy} rect{fill:url(#gradient)}</style><h1>Report</h1>' +
-  '<img src="https://images.example/x"><a href="../next.xhtml">Next</a>' +
-  '<a href="https://example.org/read">Read</a><script>document.querySelector("h1").textContent="Interactive"</script>';
-const xhtml = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Next</title></head><body><h1>Next</h1></body></html>';
+const html = '<style>h1{color:navy} rect{fill:url(#gradient)} @layer app {a{color:maroon}}</style><h1>Report</h1>' +
+  '<img src="https://images.example/x"><a href="../next.xhtml">Next</a><a href="manual.pdf">PDF</a>' +
+  '<a href="https://example.org/read">Read</a><script>document.querySelector("h1").textContent="Interactive"</script>' +
+  '<div style="height:1400px"></div><h2 id="end">Results</h2>';
+const xhtml = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Next</title></head><body><h1>Next</h1>' +
+  '<div style="height:1400px"></div><h2 id="end">Results</h2></body></html>';
 
 function blob(url, latest) {
   const [ref, ...parts] = new URL(url).pathname.split('/blob/').at(-1).split('/');
@@ -31,7 +33,8 @@ function blob(url, latest) {
 
 async function mode(page, value) {
   await page.selectOption('#mode', value);
-  if (value !== 'local') await page.click('button[value=ok]');
+  if (value === 'active') await page.click('button[value=ok]');
+  await page.waitForSelector('#mode:enabled');
 }
 
 function body(page, index = 0) {
@@ -66,21 +69,23 @@ async function setup(t, pregranted = false) {
   });
   t.after(async () => { await ctx.close(); fs.rmSync(temp, { recursive: true, force: true, maxRetries: 4 }); });
   ctx.setDefaultTimeout(6000);
-  let latest = sha;
+  let latest = sha, denied = '';
   const requests = [];
   await ctx.route(url => url.protocol === 'https:' && !url.href.startsWith(raw) && !url.href.startsWith(root + '/raw/'), route => {
     const url = route.request().url();
     requests.push(url);
+    if (denied && url.includes(denied)) return route.fulfill({ status: 403 });
     if (url.startsWith(root + '/blob/')) return route.fulfill({ contentType: 'text/html', body: blob(url, latest) });
     if (url.startsWith('https://gist.github.com/sample/abcd1234')) return route.fulfill({ contentType: 'text/html',
       body: '<a href="/sample/abcd1234/archive/' + old + '.zip">Zip</a><a href="/sample/abcd1234/raw/' + sha + '/example.html">Raw</a>' });
     if (url.startsWith('https://gist.githubusercontent.com/')) return route.fulfill({ contentType: 'text/plain', body: '<h1>Gist</h1>' });
     if (url === root + '/pull/1/files') return route.fulfill({ contentType: 'text/html', body:
       '<details-menu src="/sample/demo/pull/1/show_toc?sha1=' + old + '&amp;sha2=' + sha + '"></details-menu>' +
-      '<div class="js-file"><div class="file-header" data-path="docs/index.html"><a href="' + root + '/blob/' + sha + '/docs/index.html">View file</a></div></div>' });
+      '<div class="js-file"><div class="file-header" data-path="docs/index.html"><a href="' + root + '/blob/' + sha + '/docs/index.html">View file</a></div></div>' +
+      '<div class="js-file"><div class="file-header" data-path="next.xhtml" data-file-added="true"><a href="' + root + '/blob/' + sha + '/next.xhtml">View file</a></div></div>' });
     return route.abort();
   });
-  return { ctx, tab: await ctx.newPage(), requests, advance: () => { latest = old; } };
+  return { ctx, tab: await ctx.newPage(), requests, advance: () => { latest = old; }, deny: value => { denied = value; } };
 }
 
 test('packaged Chromium preview: pinned files, modes, navigation, comparison and lifecycle', async t => {
@@ -94,7 +99,9 @@ test('packaged Chromium preview: pinned files, modes, navigation, comparison and
   const worker = ctx.serviceWorkers()[0];
   const state = () => worker.evaluate(() => chrome.storage.session.get(null));
   assert.equal(await body(page).locator('h1').textContent(), 'Report');
-  assert.match(await body(page).locator('style').textContent(), /url\(#gradient\)/);
+  assert.match((await body(page).locator('style').allTextContents()).join(''), /url\(#gradient\)/);
+  assert.equal(await body(page).getByText('Next').evaluate(n => getComputedStyle(n).color), 'rgb(128, 0, 0)');
+  assert.match(await body(page).getByText('PDF').getAttribute('title'), /disabled/);
   assert.ok(!requests.some(url => url.includes('images.example')));
   assert.ok(!JSON.stringify(await state()).includes('Report'));
   assert.equal(await page.locator('#source').getAttribute('href'), source.replace('main', sha));
@@ -111,7 +118,7 @@ test('packaged Chromium preview: pinned files, modes, navigation, comparison and
   await mode(page, 'local');
   await body(page).getByText('Report').waitFor();
   await page.selectOption('#pages', 'next.xhtml');
-  await body(page).getByText('Next').waitFor();
+  await body(page).getByRole('heading', { name: 'Next' }).waitFor();
   await page.click('#back');
   await body(page).getByText('Report').waitFor();
   advance();
@@ -131,8 +138,24 @@ test('packaged Chromium preview: pinned files, modes, navigation, comparison and
   await tab.click('[data-local-html-preview*="/other/"]');
   await body(page).getByText('Other page').waitFor();
   await tab.goto(root + '/pull/1/files');
-  await tab.click('[data-local-html-preview]');
+  await tab.locator('[data-local-html-preview]').first().click();
   await body(page, 0).getByText('Original').waitFor();
+  await body(page, 1).getByText('Report').waitFor();
+  assert.ok(await page.isHidden('#latest'));
+  assert.equal(await page.locator('#queue option').count(), 3);
+  await page.click('#prCheck');
+  await page.waitForSelector('#prCheck:enabled');
+  assert.match(await page.innerText('#prStatus'), /unchanged/);
+  await ctx.route(root + '/pull/1/files', route => route.fulfill({ contentType: 'text/html', body:
+    '<details-menu src="/sample/demo/pull/1/show_toc?sha1=' + sha + '&amp;sha2=' + old + '"></details-menu>' }), { times: 1 });
+  await page.click('#prCheck');
+  await page.waitForSelector('#prCheck:enabled');
+  assert.match(await page.innerText('#prStatus'), /aaaaaaaa → bbbbbbbb/);
+  assert.equal(await page.getAttribute('#source', 'href'), source.replace('main', sha));
+  await page.click('#next');
+  await body(page).getByRole('heading', { name: 'Next' }).waitFor();
+  assert.equal(await page.locator('section').count(), 1);
+  await page.click('#prev');
   await body(page, 1).getByText('Report').waitFor();
   await page.goto('about:blank');
   await worker.evaluate(async () => {
@@ -143,6 +166,133 @@ test('packaged Chromium preview: pinned files, modes, navigation, comparison and
     });
   });
   assert.deepEqual(await state(), {});
+});
+
+test('failed refresh preserves running panes; comparisons, sections and notes follow displayed revisions', async t => {
+  const { ctx, tab, deny } = await setup(t);
+  await tab.goto(source);
+  const page = await open(ctx, tab);
+  await page.click('#compare');
+  await page.fill('#other', old);
+  deny(old);
+  await page.press('#other', 'Enter');
+  await page.waitForSelector('#retry:visible');
+  deny('');
+  await page.reload();
+  await body(page, 0).getByText('Original').waitFor();
+  await body(page, 1).getByText('Report').waitFor();
+  await mode(page, 'active');
+  assert.equal(await page.inputValue('#beforeMode'), 'local');
+  assert.equal(await page.locator('.band strong:visible').count(), 1);
+  await body(page, 1).getByText('Interactive').waitFor();
+  deny('main');
+  await page.click('#latest');
+  await page.waitForSelector('#retry:visible');
+  await body(page, 1).getByText('Interactive').waitFor();
+  assert.equal(await page.inputValue('#mode'), 'active');
+  deny('');
+  await page.click('#retry');
+  await body(page, 1).getByText('Report').waitFor();
+  await page.click('#tools');
+  await page.fill('#filter', 'Results');
+  const jump = async () => {
+    await page.getByRole('button', { name: 'Results', exact: true }).click();
+    for (const i of [0, 1]) {
+      const heading = body(page, i).getByText('Results');
+      const frame = await (await heading.elementHandle()).ownerFrame();
+      await frame.waitForFunction(() => scrollY > 0, null, { polling: 25, timeout: 1500 });
+    }
+  };
+  await jump();
+  const original = await body(page).locator('h1').elementHandle();
+  await original.evaluate(() => scrollTo(0, 0));
+  await jump();
+  assert.equal(await original.textContent(), 'Original');
+  await page.selectOption('#tool', 'changes');
+  assert.match(await page.locator('#changes').innerText(), /Original/);
+  await page.selectOption('#tool', 'summary');
+  await page.fill('#notes', 'Check colors');
+  const summary = await page.innerText('#result');
+  for (const value of [sha, old, 'Check colors', 'px']) assert.ok(summary.includes(value));
+  await page.selectOption('#layout', 'flip');
+  await page.click('#swap');
+  assert.ok(await page.locator('section').last().evaluate(node => node.inert));
+  await page.selectOption('#layout', 'overlay');
+  await page.locator('#opacity').fill('35');
+  assert.equal(await page.locator('section').last().evaluate(node => node.style.opacity), '0.35');
+  assert.equal(await original.textContent(), 'Original');
+  await page.fill('#height', '3000');
+  await page.press('#height', 'Tab');
+  await page.locator('section').last().evaluate(node => { node.scrollTop = 280; });
+  await page.waitForFunction(() => document.querySelector('section').scrollTop === 280);
+  await page.fill('#height', '');
+  await page.press('#height', 'Tab');
+  await page.selectOption('#layout', 'split');
+  await page.selectOption('#tool', 'outline');
+  await page.selectOption('#pages', 'next.xhtml');
+  await body(page, 1).getByRole('heading', { name: 'Next' }).waitFor();
+  await jump();
+  await page.click('#back');
+  await body(page, 0).getByText('Original').waitFor();
+  await body(page, 1).getByText('Report').waitFor();
+});
+
+test('stopping a pinned refresh after the branch moves retries the commit, not the branch', async t => {
+  const { ctx, tab, advance } = await setup(t);
+  await tab.goto(source);
+  const page = await open(ctx, tab);
+  advance();
+  let blocked;
+  const intercepted = new Promise(resolve => { blocked = resolve; });
+  await ctx.route(source.replace('main', sha), route => blocked(route), { times: 1 });
+  await page.reload();
+  const route = await intercepted;
+  await page.click('#stop');
+  await route.abort();
+  await page.click('#retry');
+  await body(page).getByRole('heading', { name: 'Report' }).waitFor();
+  assert.equal(await page.locator('#source').getAttribute('href'), source.replace('main', sha));
+});
+
+test('shared comparisons require a click; presentation controls never grant trust', async t => {
+  const { ctx, tab, requests } = await setup(t);
+  const params = new URLSearchParams({ v: '1', before: source.replace('main', old), section: 'end', width: '390', layout: 'flip', mode: 'active' });
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.goto(source.replace('main', sha) + '#htmlpreview?' + params)]);
+  await page.waitForSelector('#shared:visible');
+  await page.reload();
+  await page.waitForSelector('#shared:visible');
+  assert.equal(await page.inputValue('#mode'), 'local');
+  assert.equal(await page.inputValue('#width'), '390');
+  assert.ok(!requests.some(url => url.includes(old)));
+  await page.click('#shared');
+  await page.waitForSelector('#beforeMode');
+  assert.equal(await page.inputValue('#layout'), 'flip');
+  assert.ok(await body(page, 1).getByText('Results').evaluate(() => scrollY > 0));
+  const reads = requests.length;
+  await page.click('#compare');
+  await page.waitForSelector('#dual:enabled');
+  assert.equal(requests.length, reads);
+  await page.click('#dual');
+  await page.waitForSelector('#second:visible');
+  assert.deepEqual(await page.locator('.canvas').evaluateAll(nodes => nodes.map(n => n.offsetWidth)), [390, 1280]);
+  await page.fill('#height', '600');
+  await page.press('#height', 'Enter');
+  await page.click('#rotate');
+  assert.equal(await page.locator('.canvas').first().evaluate(n => n.offsetWidth), 600);
+  await page.click('summary');
+  const [options] = await Promise.all([ctx.waitForEvent('page'), page.click('#options')]);
+  await options.selectOption('#language', 'ko');
+  await options.selectOption('#theme', 'dark');
+  await options.fill('#width', '414');
+  await options.fill('#name', 'Narrow');
+  await options.click('#add');
+  await options.click('.primary');
+  await options.waitForSelector('html[lang=ko][data-theme=dark]');
+  assert.match(await options.innerText('#presets'), /Narrow/);
+  await options.reload();
+  await options.waitForSelector('html[lang=ko]');
+  assert.equal(await options.inputValue('#width'), '414');
+  if (process.env.PREVIEW_SHOTS) await options.screenshot({ path: path.join(process.env.PREVIEW_SHOTS, 'options.png') });
 });
 
 test('pre-granted host fixture loads pinned styles without scripts and resolves Gist revision', async t => {
@@ -170,6 +320,13 @@ test('pre-granted host fixture loads pinned styles without scripts and resolves 
   const heading = body(page).getByText('Styled');
   assert.equal(await heading.evaluate(node => getComputedStyle(node).color), 'rgb(1, 2, 3)', requests.join(', '));
   assert.ok(!JSON.stringify(await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.session.get(null))).includes('temporary'));
+  await page.click('#dual');
+  await page.waitForSelector('#second:visible');
+  await page.click('summary');
+  await page.click('#reload');
+  await page.waitForSelector('#mode:enabled');
+  assert.deepEqual(await page.locator('.band select').evaluateAll(nodes => nodes.map(n => n.value)), ['repo','repo']);
+  await page.click('#dual');
   await mode(page, 'active');
   await page.waitForSelector('#mode:enabled');
   const rules = () => ctx.serviceWorkers()[0].evaluate(() => chrome.declarativeNetRequest.getSessionRules());
@@ -183,5 +340,5 @@ test('pre-granted host fixture loads pinned styles without scripts and resolves 
   await page.waitForSelector('#mode:enabled');
   assert.equal(await page.locator('section').count(), 2, JSON.stringify([requests, await page.locator('aside').innerText()]));
   await body(page).getByText('Gist').waitFor();
-  assert.equal(await page.locator('section>a').first().getAttribute('href'), 'https://gist.github.com/sample/abcd1234/' + old + '#file-example-html');
+  assert.equal(await page.locator('.band>a').first().getAttribute('href'), 'https://gist.github.com/sample/abcd1234/' + old + '#file-example-html');
 });
