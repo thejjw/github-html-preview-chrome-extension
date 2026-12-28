@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const t = preferences.message;
-  const allowed = new Set(['scriptsOff', 'blocked', 'unsupported', 'budget', 'redirect', 'missing', 'assetLarge', 'permission', 'timeout']);
+  const allowed = new Set(['scriptsOff', 'blocked', 'unsupported', 'budget', 'redirect', 'missing', 'assetLarge', 'permission', 'timeout', 'access']);
   const frames = new Map();
 
   /** Scope readiness and resource replies to one iframe lifetime. */
@@ -31,8 +31,9 @@
     let resolve, reject, timer, started, read, seen = 0, bytes = 0, done = 0;
     const sizes = new Map(), cached = new Map(), originals = new Map();
     const ready = new Promise((yes, no) => { resolve = yes; reject = no; });
-    const entries = new Map();
+    const entries = new Map(), fingerprints = new Map();
     const view = { section, band, canvas, sheet, frame, grip, file, mode, side, ready, entries, dispose, send, site,
+      fingerprints,
       get transferred() { return bytes; },
       metadata: null, get count() { return [...entries.values()].filter(item => !['loaded','blocked','scriptsOff'].includes(item.state)).length; } };
     function send(data) { win.postMessage(data, '*'); }
@@ -70,13 +71,14 @@
         });
       }
     }
-    if (mode === 'repo') read = assetReader(file, signal, pulse, fresh);
+    if (mode === 'repo') read = assetReader(file, signal, pulse, fresh, fingerprints);
     pulse();
     frames.set(win, async data => {
       if (data?.type === 'BOOT' && !started) {
         started = true;
         const { path, gist, rawRoot, html } = file;
         send({ type: 'RENDER', html, mode, file: { path, gist, rawRoot, site,
+          queryHidden: t('queryHidden'),
           linkHint: t('linkedHint'), externalHint: t('externalHint'), disabledHint: t('disabledHint') } });
       } else if (data?.type === 'ASSET' && read && data.id === seen + 1 && seen < 512) {
         seen++;

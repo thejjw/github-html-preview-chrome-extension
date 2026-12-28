@@ -43,7 +43,7 @@
     bytes.set(key, { scope: scope(file), data });
   }
   /** One immutable repository and bounded cache per render. Never cache rewritten CSS. */
-  globalThis.assetReader = function (file, signal, progress, fresh = false) {
+  globalThis.assetReader = function (file, signal, progress, fresh = false, fingerprints) {
     const generation = epoch;
     const cache = new Map();
     let remaining = 12 * 1024 * 1024;
@@ -55,7 +55,13 @@
       if (!Object.hasOwn(types, ext) || (ext === 'css') !== css) throw Error('unsupported');
       if (cache.has(path)) return cache.get(path);
       if (cache.size >= 48 || remaining <= 0) throw Error('budget');
-      function convert(data) {
+      async function convert(data) {
+        // Compare original bytes, not the data URLs or revision-dependent rewritten CSS.
+        if (fingerprints) {
+          const digest = await crypto.subtle.digest('SHA-256', await data.arrayBuffer());
+          signal.throwIfAborted();
+          fingerprints.set(path, Array.from(new Uint8Array(digest)).join('.'));
+        }
         if (css) return data.text();
         const reader = new FileReader();
         return new Promise((resolve, reject) => {

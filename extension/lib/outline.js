@@ -5,6 +5,7 @@
   'use strict';
   globalThis.describeDocument = function (doc, file, staticMode) {
     const counts = new Map(), origins = new Set(), headings = [];
+    const sections = new Map(), groups = [[]];
     const images = [], scripts = [], styles = [];
     for (const node of doc.querySelectorAll('[id]')) counts.set(node.id, (counts.get(node.id) || 0) + 1);
     for (const node of doc.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
@@ -17,7 +18,9 @@
         while (counts.has(id)) id += '-';
         node.id = id;
       }
-      headings.push({ text, anchor, id: node.id, level: Number(node.localName[1]) });
+      sections.set(node, groups.length);
+      headings.push({ text, anchor, id: node.id, level: Number(node.localName[1]), group: groups.length });
+      groups.push([]);
     }
     function note(value, list) {
       if (!value || /^(?:data:|blob:|#)/i.test(value)) return;
@@ -32,11 +35,69 @@
         }
       } catch { /* Ignore malformed resource references. */ }
     }
+    // Capture before URL rewriting. Group zero covers documents without headings and preambles.
+    let group = 0, count = 0, truncated = false, siteStyles = false;
+    const containers = 'div,footer,header,section,article,main,aside,nav,address,summary,body';
+    const blocks = 'p,li,dt,dd,pre,blockquote,figcaption,caption';
+    const nested = blocks + ',' + containers + ',script,style,template,table,ul,ol,h1,h2,h3,h4,h5,h6,[hidden]';
+    // Visit loose text at its own position, not at the start of a section containing headings.
+    const walker = doc.createTreeWalker(doc.body || doc.documentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (node.nodeType === 3) {
+          if (!node.nodeValue.trim() || node.parentElement.closest('tr,a[href],svg')) return NodeFilter.FILTER_SKIP;
+          const parent = node.parentElement.closest(nested);
+          return parent?.matches(containers) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+        if (node.matches('[hidden],template,noscript,script,style')) return NodeFilter.FILTER_REJECT;
+        return sections.has(node) || node.matches('a[href],img,tr,' + blocks) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      }
+    });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (sections.has(n)) { group = sections.get(n); continue; }
+      if (count >= 500) { truncated = true; break; }
+      if (n.nodeType === 3) {
+        if (n.length > 800) truncated = true;
+        groups[group].push({ kind: 'div', text: n.nodeValue.slice(0, 800) });
+        count++;
+        continue;
+      }
+      const kind = n.localName;
+      let text, destination;
+      if (n.matches(blocks)) {
+        if (n.closest('tr')) continue;
+        text = '';
+        for (const child of n.childNodes) {
+          if (child.nodeType === 3) text += child.nodeValue;
+          else if (child.nodeType === 1 && !child.matches(nested) && !child.querySelector(nested)) text += child.textContent;
+          if (text.length > 800) break;
+        }
+        if (!text.trim()) continue;
+      } else if (kind === 'a') {
+        const href = n.getAttribute('href');
+        if (/^(data|javascript|blob):/i.test(href.trim())) continue;
+        destination = href.replace(/^(https?:\/\/)[^/\s]*@/i, '$1').split('?')[0].slice(0, 400);
+        text = n.textContent.trim() + ' → ' + href;
+      } else if (kind === 'img') {
+        text = n.hasAttribute('alt') ? 'alt=' + JSON.stringify(n.getAttribute('alt')) : 'alt —';
+      } else if (kind === 'tr') {
+        const cells = Array.from(n.cells || []);
+        if (cells.length > 32) truncated = true;
+        text = cells.slice(0, 32).map(c => c.textContent).join(' | ');
+      } else continue;
+      if (text.length > 800) truncated = true;
+      // Only simple literal paragraphs can be matched to a source line without a parser location.
+      const literal = kind === 'p' && !n.childElementCount && !n.attributes.length && text.length <= 800 ? n.outerHTML : '';
+      const display = kind === 'a' ? n.textContent.trim().slice(0, 400) + ' → ' + destination +
+        (n.getAttribute('href').includes('?') ? ' (' + file.queryHidden + ')' : '') : undefined;
+      groups[group].push({ kind, text: text.slice(0, 800), literal, display });
+      count++;
+    }
     for (const node of doc.querySelectorAll('[src],[poster],link[href],image[href],use[href]')) {
       const tag = node.localName;
       const list = tag === 'script' ? scripts : tag === 'img' || tag === 'image' ? images :
         tag === 'link' && node.relList?.contains('stylesheet') ? styles : null;
       note(node.getAttribute('src') || node.getAttribute('href'), list);
+      if (list === styles && previewResources.relative(node.getAttribute('href'), file.documentBase ?? file.path, file.site)) siteStyles = true;
       note(node.getAttribute('poster'));
     }
     for (const node of doc.querySelectorAll('[srcset]')) {
@@ -116,6 +177,9 @@
     }
     for (const node of doc.querySelectorAll('style')) inspectCss(node.textContent);
     file.inspectCss = inspectCss;
-    return { headings, images, scripts, styles, origins: [...origins].sort(), health, breakpoints };
+    const emptyScript = !!doc.querySelector('script') && !doc.querySelector('body img,body svg,body canvas,body video,body iframe') &&
+      ![...(doc.body?.childNodes || [])].some(n => [1,3].includes(n.nodeType) && !n.matches?.('script,style,template,noscript') && n.textContent.trim());
+    return { headings, images, scripts, styles, origins: [...origins].sort(), health, breakpoints,
+      groups, truncated, siteStyles, emptyScript };
   };
 })();
