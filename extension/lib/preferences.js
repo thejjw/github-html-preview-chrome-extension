@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const defaults = { width: 0, height: 0, zoom: 100, layout: 'split', outline: false,
-    diagnostics: true, theme: 'system', language: 'system', presets: [] };
+    diagnostics: true, compact: false, theme: 'system', language: 'system', presets: [] };
   let dictionary;
   const message = key => dictionary?.[key]?.message || chrome.i18n.getMessage(key) || key;
   // Ignore unknown values from earlier versions rather than passing them into layout.
@@ -18,6 +18,7 @@
     if (['dark','light'].includes(display.theme)) prefs.theme = display.theme;
     if (['ko','en'].includes(display.language)) prefs.language = display.language;
     prefs.outline = display.outline === true;
+    prefs.compact = display.compact === true;
     prefs.diagnostics = display.diagnostics !== false;
     if (Array.isArray(display.presets)) {
       prefs.presets = display.presets.filter(p => typeof p?.name === 'string' && p.name.trim() &&

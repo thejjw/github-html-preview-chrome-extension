@@ -6,13 +6,31 @@
   const el = id => document.getElementById(id);
   const raw = { origins: ['https://raw.githubusercontent.com/*'] };
   const choice = el('choice'), form = choice.querySelector('form');
-  const prefs = await preferences.load();
-  const trail = [], inspector = createInspector(copy);
+  let prefs;
+  try { prefs = await preferences.load(); }
+  catch { prefs = preferences.defaults; preferences.translate(document); }
+  const trail = [], forward = [], visited = new Map();
+  const inspector = createInspector(copy, async (px, second) => {
+    if (pending) return;
+    if (second && !dual) {
+      if (el('dual').disabled) return;
+      await el('dual').onclick();
+    }
+    viewport.setWidth(px, second);
+  });
+  const drafts = reviewDrafts(dirty => worker('DRAFT', { dirty }).catch(() => status(t('saveError'))),
+    copy, target => navigate(target, 'link'), () => { if (current()) updateQueue(); });
+  const sites = new Map();
+  let candidates = [];
   let session, viewport, panes = [], dual = false, pending, retry, activeShare;
   const current = () => panes.at(-1)?.file;
   const before = () => !dual && panes.length === 2 ? panes[0].file : null;
   const short = file => file.sha.slice(0, 8);
-  const position = () => ({ url: current().pinned, source: session.source, before: session.before });
+  const position = () => ({ url: current().pinned, source: session.source, before: session.before, heading: inspector.anchor() });
+  function siteFor(file) {
+    const site = sites.get(file.base);
+    return site && file.path.startsWith(site.root) ? site : { root: '', prefix: '' };
+  }
   const message = error => ['timeout','expired','large','empty','binary','invalid','incomplete','gist','permission'].includes(error.message)
     ? t(error.message) : t('unavailable');
 
@@ -47,23 +65,41 @@
     menu.replaceChildren(new Option(t(placeholder), ''), ...options.map(([value, label]) => new Option(label, value)));
     menu.hidden = !options.length;
   }
-  function navigateFiles() {
-    const file = current(), primary = panes.at(-1), files = session.files || [];
+  function updateQueue() {
+    const file = current(), files = session.files || [];
     const index = files.findIndex(item => {
       const page = core.parseBlobUrl(item.url);
       return page.base === file.base && page.target === file.sha + '/' + file.path;
     });
-    select('queue', files.map((item, i) => [i, (i + 1) + '/' + files.length + ' · ' + (item.change ? t(item.change) + ' · ' : '') +
-      core.parseBlobUrl(item.url).target.slice(41)]));
-    el('queue').value = index < 0 ? '' : index;
+    const filter = el('reviewFilter').value;
+    const done = files.filter(item => drafts.checked(item.url)).length;
+    candidates = files.map((item, i) => i).filter(i => filter === 'all' || (filter === 'checked') === drafts.checked(files[i].url));
+    select('queue', candidates.map(i => {
+      const item = files[i];
+      return [i, (i + 1) + '/' + files.length + ' · ' + (drafts.checked(item.url) ? t('checked') + ' · ' : '') +
+        (drafts.noted(item.url) ? '* ' : '') + (item.change ? t(item.change) + ' · ' : '') + core.splitTarget(core.parseBlobUrl(item.url)).path];
+    }));
+    el('queue').value = candidates.includes(index) ? index : '';
+    el('queue').dataset.index = index;
+    el('reviewFilter').options[0].textContent = t('allFiles') + ' · ' + done + '/' + files.length;
+    el('reviewFilter').hidden = el('nextPending').hidden = !files.length;
+    el('nextPending').disabled = !files.some((item, i) => i !== index && !drafts.checked(item.url));
     el('prev').hidden = el('next').hidden = !files.length;
-    el('prev').disabled = index <= 0;
-    el('next').disabled = index + 1 >= files.length;
+    el('prev').disabled = !candidates.some(i => i < index);
+    el('next').disabled = !candidates.some(i => i > index);
+  }
+  function navigateFiles() {
+    const file = current(), primary = panes.at(-1);
+    updateQueue();
     el('pr').hidden = !session.pr;
     el('prCheck').hidden = !session.revision;
+    el('discover').hidden = !(session.revision && session.base);
     if (session.pr) el('pr').href = session.pr + '/files';
     el('back').hidden = !trail.length;
-    select('pages', primary.links.map(path => [path, path]));
+    el('forward').hidden = !forward.length;
+    select('history', [...visited].reverse().filter(([id]) => id !== file.pinned).map(([id,p]) => [id,p.label]));
+    select('pages', primary.links.map(({ path, hash, guess }) => [path + hash, path + hash + (guess ? ' · ' + t('suggested') : '')]));
+    select('sourceFiles', primary.sources.map(path => [path, path]));
     select('files', (file.files || []).filter(f => f.name !== file.filename).map(f => [f.anchor, f.name]));
     select('external', primary.external.map(url => [url, url]));
     el('out').hidden = true;
@@ -83,13 +119,39 @@
   }
   function controls() {
     const file = current();
-    for (const id of ['reload','latest','compare','tools','dual','permalink','share']) el(id).disabled = !file || Boolean(pending);
+    for (const id of ['reload','latest','compare','tools','dual','permalink','share','copyPath','copySha','freshLoad','clearReview','site','siteStatus']) el(id).disabled = !file || Boolean(pending);
+    el('stopAll').hidden = !panes.some(p => p.mode === 'active') && !pending?.active;
+    el('stopAll').disabled = Boolean(pending?.saving);
     for (const p of panes) p.band.querySelector('select').disabled = Boolean(pending);
     for (const button of document.querySelectorAll('.again')) button.disabled = Boolean(pending);
     if (!file) return;
     el('source').href = file.pinned;
-    el('source').textContent = file.path;
-    document.title = file.filename + ' · ' + short(file);
+    const identity = review.identity(file);
+    el('source').textContent = file.gist ? identity + ' / ' + file.path : file.filename;
+    el('source').title = identity + ' / ' + file.path;
+    const crumbs = el('crumbs');
+    crumbs.replaceChildren();
+    crumbs.hidden = !!file.gist;
+    if (!file.gist) {
+      let url = file.base;
+      for (const [i, segment] of [identity, ...file.path.split('/').slice(0, -1)].entries()) {
+        const a = document.createElement('a');
+        if (i) url += '/' + encodeURIComponent(segment);
+        a.href = url;
+        a.rel = 'noopener noreferrer';
+        a.target = '_blank';
+        a.textContent = segment;
+        crumbs.append(a, ' / ');
+        if (!i) url += '/tree/' + file.sha;
+      }
+    }
+    document.title = identity + ' · ' + file.filename + ' · ' + short(file);
+    el('site').disabled ||= file.gist;
+    const site = siteFor(file);
+    el('siteStatus').hidden = !site.root && !site.prefix;
+    el('siteStatus').textContent = '/' + site.prefix + ' → /' + site.root;
+    el('previousSource').hidden = !before();
+    if (before()) el('previousSource').href = before().pinned;
     el('sha').textContent = short(file);
     el('latest').hidden = review.pinned(core.parseBlobUrl(session.source));
     el('share').disabled ||= file.gist || Boolean(before()?.gist);
@@ -98,6 +160,7 @@
     el('sync').parentElement.hidden = panes.length !== 2 || !panes.every(v => v.mode === 'active');
     if (el('sync').parentElement.hidden) el('sync').checked = false;
     el('dual').disabled ||= Boolean(session.before);
+    el('dual').dataset.unavailable = String(Boolean(session.before));
   }
   function sync(view, fraction) {
     if (el('sync').checked && Number.isFinite(fraction) && panes.includes(view)) {
@@ -114,10 +177,12 @@
       view.side = side;
       section.classList.remove('preparing');
       section.style.order = i;
+      section.dataset.pane = i;
       const anchor = band.querySelector('a');
       anchor.href = file.pinned;
-      anchor.title = file.path;
-      anchor.textContent = t(side) + (panes.length > 1 ? ' · ' + short(file) : '');
+      anchor.title = review.identity(file) + ' / ' + file.path;
+      anchor.textContent = t(side) + (before() && before().base !== current().base ? ' · ' + review.identity(file) : '') +
+        (panes.length > 1 ? ' · ' + short(file) : '');
       const picker = band.querySelector('select');
       picker.id = i === panes.length - 1 ? 'mode' : 'beforeMode';
       picker.setAttribute('aria-label', t(side) + ': ' + t('mode'));
@@ -140,6 +205,13 @@
     navigateFiles();
     viewport.show(panes, dual);
     inspector.set(panes, dual, heading);
+    retainAssets(panes);
+    const file = current();
+    drafts.set(file, () => ({ sha: file.sha, path: file.path, text: inspector.markdown(), original: session.source, before: session.before }));
+    visited.delete(file.pinned);
+    visited.set(file.pinned, { ...position(), label: file.path + ' @ ' + short(file) });
+    if (visited.size > 100) visited.delete(visited.keys().next().value);
+    el('announce').textContent = t('noticeReady') + ' · ' + el('source').title + ' · ' + panes.map(p => t(p.mode)).join(', ');
   }
   function needsRaw(file) {
     for (const [tag] of file.html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
@@ -155,6 +227,7 @@
   function begin() {
     if (pending) {
       pending.abort();
+      retainAssets(panes);
       // A staged Active frame can have installed tab-wide rules before it is visible.
       rules(panes).catch(() => {});
     }
@@ -173,37 +246,50 @@
   function failed(op, error, action) {
     if (pending !== op) return;
     op.abort();
+    retainAssets(panes);
     rules(panes).catch(() => {});
     const kept = current() ? ' · ' + t('retained') + ' ' + short(current()) : '';
     finish(op, message(error) + (error.message === 'gist' ? '' : kept), action);
   }
-  function stage(op, file, mode, side) {
+  function stage(op, file, mode, side, fresh = false, site = siteFor(file)) {
     const view = createPane(file, mode, side, op.signal, ({ bytes, done, seen }) => {
       if (op === pending) status(t('progress') + ' · ' + t(side) + ' ' + done + '/' + seen + ' · ' + Math.ceil(bytes / 1024) + ' KiB');
-    }, diagnostics, sync);
+    }, diagnostics, sync, site, fresh);
     return view;
   }
   async function switchMode(view, mode, permission) {
-    if (!panes.includes(view)) return;
+    if (!panes.includes(view) || pending?.saving) return;
     const op = begin();
+    op.active = mode === 'active';
+    controls();
     try {
       const granted = Boolean(await permission);
       op.signal.throwIfAborted();
       if (mode === 'repo' && !granted) throw Error('permission');
-      const raw = mode === 'active' && granted;
-      if (raw) await rules([{ raw }]);
+      const useRules = mode === 'active' && granted;
+      if (useRules) await rules([{ raw: true }]);
       op.signal.throwIfAborted();
       const replacement = stage(op, view.file, mode, view.side);
-      replacement.raw = raw;
+      replacement.raw = useRules;
       replacement.denied = permission && !granted;
       await replacement.ready;
       op.signal.throwIfAborted();
+      if (view.mode === 'repo' && mode === 'repo' && lostAssets(view, replacement)) {
+        op.abort();
+        finish(op, t('keepOld'), () => switchMode(view, 'repo', chrome.permissions.request(raw)));
+        return;
+      }
+      const focused = view.band.contains(document.activeElement);
       commit(panes.map(p => p === view ? replacement : p), dual, inspector.anchor());
       finish(op, '');
+      if (focused || document.activeElement === document.body) replacement.band.querySelector('select').focus();
       await rules(panes);
     } catch (error) {
       failed(op, error, () => mode === 'local' ? switchMode(view, mode) : consent(view, mode));
     }
+  }
+  function lostAssets(old, next) {
+    return [...old.entries.values()].some(e => e.state === 'loaded' && next.entries.get(e.name)?.state !== 'loaded');
   }
   async function fetchFile(value, initial, op) {
     const controller = new AbortController();
@@ -232,32 +318,42 @@
         try { other = await fetchFile(target.before, false, op); }
         catch (error) {
           op.signal.throwIfAborted();
-          if (before() && ['reload','latest'].includes(kind)) throw error;
+          if (before() && ['reload','fresh','latest'].includes(kind)) throw error;
           problem = error.message === 'gist' ? 'gist' : 'noBase';
         }
       }
       op.signal.throwIfAborted();
-      const restore = kind === 'reload' && await chrome.permissions.contains(raw);
+      const reload = kind === 'reload' || kind === 'fresh';
+      const restore = reload && await chrome.permissions.contains(raw);
       op.signal.throwIfAborted();
-      const keepDual = dual && !other && ['reload','latest'].includes(kind);
+      const keepDual = dual && !other && (reload || kind === 'latest');
       const files = keepDual ? [file, file] : other ? [other, file] : [file];
       const next = files.map((item, i) => {
         const old = keepDual ? panes[i] : i === files.length - 1 ? panes.at(-1) : panes[0];
         const keep = restore && old?.file.pinned === item.pinned && old.mode === 'repo';
-        return stage(op, item, keep ? 'repo' : 'local', i === files.length - 1 ? 'after' : 'before');
+        return stage(op, item, keep ? 'repo' : 'local', i === files.length - 1 ? 'after' : 'before', kind === 'fresh');
       });
       await Promise.all(next.map(v => v.ready));
       op.signal.throwIfAborted();
+      if (reload && next.some((v,i) => v.mode === 'repo' && panes[i]?.mode === 'repo' && lostAssets(panes[i], v))) {
+        op.abort();
+        finish(op, t('keepOld'), attempt);
+        return;
+      }
       const saved = { source, pinned: file.pinned, before: other?.pinned || target.before || '' };
       // From this point the session write and visible swap form one operation.
       op.saving = true;
       el('stop').hidden = true;
       await worker('SAVE', saved);
       op.signal.throwIfAborted();
-      if (kind === 'link') trail.push(position());
-      else if (kind === 'back') trail.pop();
-      else if (kind === 'queue') trail.length = 0;
-      const heading = source === session.source ? inspector.anchor() || activeShare?.heading : '';
+      if (kind === 'back') { forward.push(position()); trail.pop(); }
+      else if (kind === 'forward') { trail.push(position()); forward.pop(); }
+      else if (previous && ['queue','link'].includes(kind)) {
+        trail.push(position());
+        if (trail.length > 100) trail.shift();
+        forward.length = 0;
+      }
+      const heading = target.heading || (source === session.source ? inspector.anchor() || activeShare?.heading : '');
       if (source !== session.source || saved.before) activeShare = null;
       Object.assign(session, saved);
       commit(next, keepDual, heading);
@@ -282,7 +378,9 @@
     if (!panes.includes(view)) return;
     const file = view.file;
     const ask = mode === 'repo' || needsRaw(file);
-    choose(mode, t(mode) + ' · ' + t(view.side) + ' · ' + file.path + ' @ ' + short(file),
+    const different = before() && before().base !== current().base;
+    choose(mode, review.identity(file) + ' · ' + t(view.side) + ' · ' + file.path + ' @ ' + short(file),
+      (different ? t('different') + '. ' : '') + (file.fork ? t('fork') + '. ' : '') +
       t(mode === 'active' ? 'warning' : 'repoHint'), mode === 'active' ? view.metadata.origins : []);
     form.onsubmit = () => { switchMode(view, mode, ask ? chrome.permissions.request(raw) : null); };
   }
@@ -301,17 +399,48 @@
     } catch (error) { failed(op, error, closeComparison); }
   }
   el('dismiss').onclick = closeComparison;
-  el('compare').onclick = () => {
-    if (before()) return closeComparison();
-    choose('compare', t('newCompare'), '');
-    form.onsubmit = () => {
+  async function compare(url, typed) {
+    if (pending || !current()) return;
+    const op = begin();
+    try {
+      const file = await fetchFile(url, false, op);
+      op.signal.throwIfAborted();
+      const earlier = await stage(op, file, 'local', 'before').ready;
+      op.signal.throwIfAborted();
+      op.saving = true;
+      el('stop').hidden = true;
+      await worker('SAVE', { source: session.source, pinned: current().pinned, before: file.pinned });
+      session.before = file.pinned;
+      const heading = inspector.anchor() || activeShare?.heading;
+      activeShare = null;
+      commit([earlier, panes.at(-1)], false, heading);
+      finish(op, '');
+      await rules(panes);
+    } catch (error) {
+      if (pending !== op) return;
+      op.abort();
+      finish(op, error.message === 'gist' ? t('gist') : t('compareError'), () => compare(url, typed));
+      if (error.message !== 'gist') askCompare(typed, t('compareError'));
+    }
+  }
+  function askCompare(typed = '', problem = '') {
+    choose('compare', t('newCompare'), problem);
+    el('other').value = typed;
+    el('other').select();
+    form.onsubmit = event => {
       const file = current(), value = el('other').value.trim();
       const url = core.parseBlobUrl(value)?.sourceUrl || (!file.gist && /^[^\s:\\?*[\]~^]+$/.test(value) && !value.includes('..') &&
         file.base + '/blob/' + core.encodePath(value) + '/' + core.encodePath(file.path));
-      if (!url) return status(t('compareError'));
-      navigate({ ...position(), before: url });
+      if (!url || !core.parseBlobUrl(url)) {
+        event.preventDefault();
+        el('explain').textContent = t('compareError');
+        el('other').focus();
+        return;
+      }
+      compare(url, value);
     };
-  };
+  }
+  el('compare').onclick = () => before() ? closeComparison() : askCompare();
   el('dual').onclick = async () => {
     if (dual) {
       commit([panes[0]], false, inspector.anchor());
@@ -334,26 +463,37 @@
   el('stop').onclick = () => {
     const op = pending;
     op.abort();
+    retainAssets(panes);
     rules(panes).catch(() => {});
     finish(op, t('canceled'), current() ? undefined : () =>
       navigate({ url: session.pinned || session.source, source: session.source, before: session.before }));
   };
-  el('shared').onclick = () => navigate({ ...position(), before: activeShare.before });
+  el('shared').onclick = () => compare(activeShare.before, activeShare.before);
   el('gist').onclick = async () => {
     const action = retry;
     if (await chrome.permissions.request({ origins: previewSource.gistOrigins })) action?.();
   };
   el('pages').onchange = event => {
     if (!event.target.value) return;
-    const target = review.follow(current(), before(), session.source, event.target.value);
+    const link = panes.at(-1).links[event.target.selectedIndex - 1];
+    const target = review.follow(current(), before(), session.source, link.path);
+    try { target.heading = decodeURIComponent(link.hash.slice(1)); } catch { target.heading = ''; }
     if (!before() && session.before && !dual) {
       const page = core.parseBlobUrl(session.before);
-      if (review.pinned(page) && !page.gist) target.before = page.base + '/blob/' + page.target.slice(0, 40) + '/' + core.encodePath(event.target.value);
+      if (review.pinned(page) && !page.gist) target.before = page.base + '/blob/' + core.splitTarget(page).revision + '/' + core.encodePath(link.path);
     }
     event.target.value = '';
     navigate(target, 'link');
   };
   el('back').onclick = () => navigate(trail.at(-1), 'back');
+  el('forward').onclick = () => navigate(forward.at(-1), 'forward');
+  el('history').onchange = event => { if (visited.has(event.target.value)) navigate(visited.get(event.target.value), 'link'); };
+  el('sourceFiles').onchange = event => {
+    const file = current(), path = event.target.value;
+    el('out').hidden = !path;
+    if (path) el('out').href = file.base + '/blob/' + file.sha + '/' + core.encodePath(path);
+    el('external').value = '';
+  };
   el('files').onchange = event => {
     const file = current();
     if (event.target.value) navigate({ url: file.base + '/' + file.sha + event.target.value, source: file.base + event.target.value }, 'link');
@@ -369,8 +509,31 @@
     if (item) navigate(item, 'queue');
   }
   el('queue').onchange = event => { if (event.target.value) move(Number(event.target.value)); };
-  el('prev').onclick = () => move(el('queue').selectedIndex - 2);
-  el('next').onclick = () => move(el('queue').selectedIndex);
+  el('prev').onclick = () => move(candidates.findLast(i => i < Number(el('queue').dataset.index)));
+  el('next').onclick = () => move(candidates.find(i => i > Number(el('queue').dataset.index)));
+  el('reviewFilter').onchange = updateQueue;
+  el('nextPending').onclick = () => {
+    const index = Number(el('queue').dataset.index), files = session.files;
+    for (let offset = 1; offset <= files.length; offset++) {
+      const i = (index + offset) % files.length;
+      if (!drafts.checked(files[i].url)) { move(i); break; }
+    }
+  };
+  el('discover').onclick = async () => {
+    el('discover').disabled = true;
+    el('prStatus').textContent = t('loading');
+    try {
+      const { files, partial } = await previewSource.discover(session, AbortSignal.timeout(20000));
+      if (files.length) {
+        const merged = new Map((partial ? session.files : []).map(item => [item.url, item]));
+        for (const item of files) merged.set(item.url, item);
+        session.files = [...merged.values()].slice(0, 100);
+        updateQueue();
+      }
+      el('prStatus').textContent = partial ? t('partial') : files.length ? t('allFiles') + ': ' + files.length : t('none');
+    } catch { el('prStatus').textContent = t('prFailed'); }
+    finally { el('discover').disabled = false; }
+  };
   el('prCheck').onclick = async () => {
     el('prCheck').disabled = true;
     el('prStatus').textContent = t('loading');
@@ -391,6 +554,102 @@
       el('prCheck').disabled = false;
     }
   };
+  // Stop executable frames immediately; rebuilding from source must not prolong execution.
+  async function staticViews(clear = false, remap = null) {
+    if (pending?.saving || !current()) return;
+    const op = begin();
+    op.saving = panes.some(v => v.mode === 'active');
+    el('stop').hidden = op.saving;
+    el('stopAll').disabled = true;
+    const heading = inspector.anchor();
+    // Build static replacements from the original source; never copy a live document.
+    for (const v of panes) if (v.mode === 'active') {
+      v.raw = false;
+      v.frame.remove();
+    }
+    try {
+      const permitted = remap && await chrome.permissions.contains(raw);
+      op.signal.throwIfAborted();
+      const next = panes.map(view => {
+        if (!clear && !remap && view.mode !== 'active') return view;
+        const mode = permitted && view.mode === 'repo' ? 'repo' : 'local';
+        const scope = clear ? { root: '', prefix: '' } : remap && view.file.base === current().base &&
+          view.file.path.startsWith(remap.root) ? remap : siteFor(view.file);
+        return stage(op, view.file, mode, view.side, false, scope);
+      });
+      let rulesFailed = false;
+      await Promise.all([rules([]).catch(() => { rulesFailed = true; }), ...next.map(v => v.ready)]);
+      op.signal.throwIfAborted();
+      if (remap) sites.set(current().base, remap);
+      if (clear) {
+        sites.clear();
+        drafts.clear();
+        trail.length = forward.length = 0;
+        visited.clear();
+        activeShare = null;
+        el('reviewFilter').value = 'all';
+        el('filter').value = el('resourceFilter').value = '';
+        el('errorsOnly').checked = false;
+        el('prStatus').textContent = '';
+      }
+      commit(next, dual, clear ? '' : heading);
+      finish(op, rulesFailed ? t('expired') : '');
+    } catch (error) {
+      failed(op, error, () => staticViews(clear, remap));
+    }
+  }
+  el('stopAll').onclick = () => staticViews();
+  el('clearReview').onclick = () => {
+    choose('clear', t('clearReview'), t('confirmClear'));
+    form.querySelector('.primary').textContent = t('clearReview');
+    form.onsubmit = () => { staticViews(true); };
+  };
+  el('freshLoad').onclick = () => navigate(position(), 'fresh');
+  el('copySha').onclick = () => copy(current().sha);
+  el('copyPath').onclick = () => copy(current().path);
+  const paths = el('paths');
+  function mapping() {
+    const root = el('root').value;
+    const prefix = el('prefix').value.trim().replace(/^\/+|\/+$/g, '');
+    const invalid = /[:?#%\\\x00-\x1f]/.test(prefix) || prefix.split('/').some(s => s === '.' || s === '..' || (!s && prefix));
+    el('prefix').setCustomValidity(invalid ? t('siteInvalid') : '');
+    el('mapping').textContent = '/' + (prefix ? prefix + '/' : '') + 'assets/style.css → /' + root + 'assets/style.css';
+    return { root, prefix };
+  }
+  el('root').onchange = el('prefix').oninput = mapping;
+  el('pathsCancel').onclick = () => paths.close();
+  el('siteStatus').onclick = el('site').onclick = () => {
+    const file = current(), site = siteFor(file);
+    el('root').replaceChildren(new Option('/', ''));
+    let path = '';
+    for (const segment of file.path.split('/').slice(0, -1)) {
+      path += segment + '/';
+      el('root').add(new Option('/' + path, path));
+    }
+    el('root').value = site.root;
+    el('prefix').value = site.prefix;
+    mapping();
+    paths.showModal();
+  };
+  paths.querySelector('form').onsubmit = () => {
+    staticViews(false, mapping());
+  };
+  el('compact').checked = prefs.compact;
+  document.body.classList.toggle('compact', prefs.compact);
+  el('compact').onchange = async () => {
+    const compact = el('compact').checked;
+    document.body.classList.toggle('compact', compact);
+    const { display = {} } = await chrome.storage.local.get('display');
+    await chrome.storage.local.set({ display: { ...display, compact } });
+  };
+  el('collapse').onclick = () => {
+    const folded = document.body.classList.toggle('folded');
+    const button = el('collapse');
+    button.setAttribute('aria-expanded', String(!folded));
+    button.textContent = folded ? '+' : '−';
+    button.title = t(folded ? 'expand' : 'collapse');
+    button.setAttribute('aria-label', button.title);
+  };
   el('share').title = t('git');
   el('share').onclick = () => {
     try { copy(review.share(current(), before(), viewport.dimensions(), viewport.layout(), inspector.anchor())); }
@@ -408,6 +667,7 @@
   chrome.permissions.onRemoved.addListener(({ origins }) => {
     if (!origins?.includes(raw.origins[0])) return;
     if (pending && !pending.saving) el('stop').click();
+    retainAssets([]);
     for (const pane of panes) if (pane.raw || pane.mode === 'repo') {
       pane.raw = false;
       pane.denied = true;
@@ -421,7 +681,7 @@
   };
   document.addEventListener('click', event => { if (!event.target.closest('summary')) el('more').open = false; });
   document.addEventListener('keydown', event => {
-    if (choice.open) return;
+    if (choice.open || paths.open) return;
     if (event.key === 'Escape') {
       if (el('more').open) el('more').open = false;
       else if (!el('inspector').hidden) inspector.open('');
@@ -435,7 +695,7 @@
     else return;
     event.preventDefault();
   });
-  window.addEventListener('pagehide', () => { pending?.abort(); panes.forEach(p => p.dispose()); });
+  window.addEventListener('pagehide', () => { pending?.abort(); panes.forEach(p => p.dispose()); retainAssets([]); });
   try {
     session = await worker('SESSION');
     activeShare = session.context;

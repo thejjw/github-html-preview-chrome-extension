@@ -356,9 +356,6 @@
   "missing": {
     "message": "Missing or inaccessible"
   },
-  "assetTimeout": {
-    "message": "Download timed out"
-  },
   "assetLarge": {
     "message": "File too large"
   },
@@ -451,5 +448,209 @@
   },
   "prSame": {
     "message": "PR head unchanged since opening"
+  },
+  "assetTimeout": {
+    "message": "Download timed out"
+  },
+  "health": {
+    "message": "Document health"
+  },
+  "healthHint": {
+    "message": "Static HTML checks only, not an accessibility audit."
+  },
+  "noTitle": {
+    "message": "Missing document title"
+  },
+  "noLang": {
+    "message": "Missing document language"
+  },
+  "noViewport": {
+    "message": "Missing viewport declaration"
+  },
+  "duplicateId": {
+    "message": "Duplicate IDs"
+  },
+  "noAlt": {
+    "message": "Images without alt attributes"
+  },
+  "brokenAnchor": {
+    "message": "Unresolved local anchors"
+  },
+  "skippedLevel": {
+    "message": "Skipped heading levels"
+  },
+  "noLabel": {
+    "message": "Possibly unlabeled fields"
+  },
+  "emptyControl": {
+    "message": "Possibly empty controls"
+  },
+  "unsupportedRef": {
+    "message": "Unsupported references"
+  },
+  "insecureRef": {
+    "message": "HTTP references"
+  },
+  "ignoredBase": {
+    "message": "Ignored external or invalid base"
+  },
+  "breakpoints": {
+    "message": "CSS breakpoints"
+  },
+  "breakHint": {
+    "message": "Loaded CSS only. Relative units use an estimated 16 px."
+  },
+  "adjacent": {
+    "message": "Compare adjacent widths"
+  },
+  "site": {
+    "message": "Site paths"
+  },
+  "siteRoot": {
+    "message": "Site root"
+  },
+  "prefix": {
+    "message": "URL prefix"
+  },
+  "apply": {
+    "message": "Apply site paths"
+  },
+  "siteHint": {
+    "message": "Choose the folder served as /. Active scripts will stop. Approved static assets may be reloaded."
+  },
+  "suggested": {
+    "message": "Suggested"
+  },
+  "sourceFiles": {
+    "message": "Other files on GitHub"
+  },
+  "forward": {
+    "message": "Forward"
+  },
+  "history": {
+    "message": "Visited pages"
+  },
+  "checked": {
+    "message": "Reviewed"
+  },
+  "pendingReview": {
+    "message": "Unreviewed"
+  },
+  "allFiles": {
+    "message": "All files"
+  },
+  "nextPending": {
+    "message": "Next unreviewed"
+  },
+  "drafts": {
+    "message": "Review drafts"
+  },
+  "carry": {
+    "message": "Copy earlier notes here"
+  },
+  "copyAll": {
+    "message": "Copy combined review"
+  },
+  "clearReview": {
+    "message": "Clear review data"
+  },
+  "confirmClear": {
+    "message": "Clear notes, progress, navigation history, cached assets and site settings for this review?"
+  },
+  "stopAll": {
+    "message": "Disable all scripts"
+  },
+  "copyPath": {
+    "message": "Copy file path"
+  },
+  "copySha": {
+    "message": "Copy revision ID"
+  },
+  "different": {
+    "message": "Different repositories"
+  },
+  "fork": {
+    "message": "Fork"
+  },
+  "compact": {
+    "message": "Compact toolbar"
+  },
+  "collapse": {
+    "message": "Collapse tools"
+  },
+  "expand": {
+    "message": "Show tools"
+  },
+  "filterResources": {
+    "message": "Filter by path"
+  },
+  "errorsOnly": {
+    "message": "Unavailable only"
+  },
+  "copyDetails": {
+    "message": "Copy sanitized diagnostics"
+  },
+  "cacheHit": {
+    "message": "Reused"
+  },
+  "transfer": {
+    "message": "Downloaded"
+  },
+  "freshLoad": {
+    "message": "Reload without cache"
+  },
+  "discover": {
+    "message": "Find files in GitHub diff"
+  },
+  "partial": {
+    "message": "Some files could not be listed."
+  },
+  "prUnknown": {
+    "message": "Comparison metadata unavailable. Use View file or choose a base manually."
+  },
+  "noticeReady": {
+    "message": "Preview ready"
+  },
+  "keepOld": {
+    "message": "Earlier view retained. Some previously loaded files failed."
+  },
+  "importNotes": {
+    "message": "Notes from another revision"
+  },
+  "progressFiles": {
+    "message": "Review progress"
+  },
+  "recover": {
+    "message": "Cannot load preferences. Retry before editing."
+  },
+  "noIssues": {
+    "message": "No issues detected by these checks."
+  },
+  "folder": {
+    "message": "Folder"
+  },
+  "identity": {
+    "message": "Repository"
+  },
+  "previousSource": {
+    "message": "Before source"
+  },
+  "currentSource": {
+    "message": "After source"
+  },
+  "resetSize": {
+    "message": "Actual size (100%)"
+  },
+  "proceed": {
+    "message": "Continue"
+  },
+  "siteInvalid": {
+    "message": "Enter a valid URL path without a host or traversal."
+  },
+  "reportLimit": {
+    "message": "Review draft limit reached. Copy notes before clearing."
+  },
+  "snapshot": {
+    "message": "Recorded when the notes were edited"
   }
 }

@@ -58,7 +58,22 @@
         if (!room || !tall) continue;
         const scale = Number(el('zoom').value) / 100 || Math.min(1, w ? room / w : 1, height ? tall / height : 1);
         v.scale = scale;
+        v.grip.tabIndex = 0;
+        v.grip.setAttribute('role', 'slider');
+        v.grip.setAttribute('aria-label', t('resize') + ' · ' + t(v.side));
+        v.grip.setAttribute('aria-valuemin', '240');
+        v.grip.setAttribute('aria-valuemax', '3840');
+        v.grip.onkeydown = event => {
+          if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+          event.preventDefault();
+          const step = event.shiftKey ? 50 : 1;
+          const next = event.key === 'Home' ? 240 : event.key === 'End' ? 3840 : v.width + (event.key === 'ArrowLeft' ? -step : step);
+          if (dual && i === 1) secondary = review.clamp(next, 240, 3840);
+          else width = review.clamp(next, 240, 3840);
+          update();
+        };
         v.width = w || Math.floor(room / scale);
+        v.grip.setAttribute('aria-valuenow', review.clamp(v.width, 240, 3840));
         v.height = height || Math.floor(tall / scale);
         Object.assign(v.canvas.style, { width: v.width + 'px', height: v.height + 'px', transform: 'scale(' + scale + ')' });
         Object.assign(v.sheet.style, { width: Math.floor(v.width * scale) + 'px', height: Math.floor(v.height * scale) + 'px' });
@@ -120,6 +135,12 @@
     el('custom').onchange = event => { width = review.clamp(event.target.value, 240, 3840); update(); };
     el('second').onchange = event => { secondary = review.clamp(event.target.value, 240, 3840); update(); };
     el('height').onchange = event => { height = event.target.value ? review.clamp(event.target.value, 200, 3840) : 0; update(); };
-    return { show, dimensions: () => ({ width, height }), layout: () => views.length === 2 && !dual ? el('layout').value : 'split' };
+    function setWidth(px, second) {
+      width = review.clamp(px, 240, 3840);
+      if (dual && second) secondary = review.clamp(second, 240, 3840);
+      update();
+    }
+    el('actual').onclick = () => { el('zoom').value = '100'; update(); };
+    return { show, setWidth, dimensions: () => ({ width, height }), layout: () => views.length === 2 && !dual ? el('layout').value : 'split' };
   };
 })();

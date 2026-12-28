@@ -356,9 +356,6 @@
   "missing": {
     "message": "없거나 접근할 수 없음"
   },
-  "assetTimeout": {
-    "message": "다운로드 시간 초과"
-  },
   "assetLarge": {
     "message": "파일 크기 초과"
   },
@@ -451,5 +448,209 @@
   },
   "prSame": {
     "message": "처음 열었을 때와 동일한 PR 버전입니다"
+  },
+  "assetTimeout": {
+    "message": "다운로드 시간 초과"
+  },
+  "health": {
+    "message": "문서 상태"
+  },
+  "healthHint": {
+    "message": "정적 HTML 검사이며 접근성 인증이 아닙니다."
+  },
+  "noTitle": {
+    "message": "문서 제목 없음"
+  },
+  "noLang": {
+    "message": "문서 언어 없음"
+  },
+  "noViewport": {
+    "message": "뷰포트 선언 없음"
+  },
+  "duplicateId": {
+    "message": "중복 ID"
+  },
+  "noAlt": {
+    "message": "alt 속성이 없는 이미지"
+  },
+  "brokenAnchor": {
+    "message": "대상이 없는 문서 내 링크"
+  },
+  "skippedLevel": {
+    "message": "건너뛴 제목 단계"
+  },
+  "noLabel": {
+    "message": "레이블이 없을 수 있는 필드"
+  },
+  "emptyControl": {
+    "message": "비어 있을 수 있는 컨트롤"
+  },
+  "unsupportedRef": {
+    "message": "지원되지 않는 참조"
+  },
+  "insecureRef": {
+    "message": "HTTP 참조"
+  },
+  "ignoredBase": {
+    "message": "외부 또는 잘못된 기준 경로 무시됨"
+  },
+  "breakpoints": {
+    "message": "CSS 분기점"
+  },
+  "breakHint": {
+    "message": "불러온 CSS만 표시합니다. 상대 단위는 16px 기준 추정값입니다."
+  },
+  "adjacent": {
+    "message": "인접 너비 비교"
+  },
+  "site": {
+    "message": "사이트 경로"
+  },
+  "siteRoot": {
+    "message": "사이트 루트"
+  },
+  "prefix": {
+    "message": "URL 접두사"
+  },
+  "apply": {
+    "message": "사이트 경로 적용"
+  },
+  "siteHint": {
+    "message": "/ 로 제공할 폴더를 선택하세요. 실행 중인 스크립트가 중지되며 승인한 정적 파일은 다시 로드될 수 있습니다."
+  },
+  "suggested": {
+    "message": "추천"
+  },
+  "sourceFiles": {
+    "message": "GitHub의 기타 파일"
+  },
+  "forward": {
+    "message": "앞으로"
+  },
+  "history": {
+    "message": "방문한 페이지"
+  },
+  "checked": {
+    "message": "검토 완료"
+  },
+  "pendingReview": {
+    "message": "미검토"
+  },
+  "allFiles": {
+    "message": "모든 파일"
+  },
+  "nextPending": {
+    "message": "다음 미검토 파일"
+  },
+  "drafts": {
+    "message": "검토 초안"
+  },
+  "carry": {
+    "message": "이전 메모 가져오기"
+  },
+  "copyAll": {
+    "message": "전체 검토 복사"
+  },
+  "clearReview": {
+    "message": "검토 데이터 지우기"
+  },
+  "confirmClear": {
+    "message": "이 검토의 메모, 진행 상황, 방문 기록, 캐시와 사이트 설정을 지울까요?"
+  },
+  "stopAll": {
+    "message": "모든 스크립트 끄기"
+  },
+  "copyPath": {
+    "message": "파일 경로 복사"
+  },
+  "copySha": {
+    "message": "버전 ID 복사"
+  },
+  "different": {
+    "message": "서로 다른 저장소"
+  },
+  "fork": {
+    "message": "포크"
+  },
+  "compact": {
+    "message": "간결한 도구 모음"
+  },
+  "collapse": {
+    "message": "도구 접기"
+  },
+  "expand": {
+    "message": "도구 펼치기"
+  },
+  "filterResources": {
+    "message": "경로 검색"
+  },
+  "errorsOnly": {
+    "message": "실패만 표시"
+  },
+  "copyDetails": {
+    "message": "안전한 진단 정보 복사"
+  },
+  "cacheHit": {
+    "message": "재사용"
+  },
+  "transfer": {
+    "message": "다운로드"
+  },
+  "freshLoad": {
+    "message": "캐시 없이 새로고침"
+  },
+  "discover": {
+    "message": "GitHub 변경 내역에서 파일 찾기"
+  },
+  "partial": {
+    "message": "일부 파일을 표시하지 못했습니다."
+  },
+  "prUnknown": {
+    "message": "비교 정보가 없습니다. 파일 보기 또는 직접 기준 선택을 사용하세요."
+  },
+  "noticeReady": {
+    "message": "미리보기 준비 완료"
+  },
+  "keepOld": {
+    "message": "이전 보기를 유지합니다. 불러왔던 일부 파일을 가져오지 못했습니다."
+  },
+  "importNotes": {
+    "message": "다른 버전의 메모"
+  },
+  "progressFiles": {
+    "message": "검토 진행 상황"
+  },
+  "recover": {
+    "message": "환경 설정을 불러오지 못했습니다. 다시 시도하세요."
+  },
+  "noIssues": {
+    "message": "검사에서 문제가 발견되지 않았습니다."
+  },
+  "folder": {
+    "message": "폴더"
+  },
+  "identity": {
+    "message": "저장소"
+  },
+  "previousSource": {
+    "message": "이전 소스"
+  },
+  "currentSource": {
+    "message": "이후 소스"
+  },
+  "resetSize": {
+    "message": "실제 크기 (100%)"
+  },
+  "proceed": {
+    "message": "계속"
+  },
+  "siteInvalid": {
+    "message": "호스트나 상위 폴더 이동이 없는 경로를 입력하세요."
+  },
+  "reportLimit": {
+    "message": "검토 메모 한도입니다. 지우기 전에 복사하세요."
+  },
+  "snapshot": {
+    "message": "메모 편집 시점 기준"
   }
 }

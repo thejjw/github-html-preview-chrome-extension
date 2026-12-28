@@ -9,7 +9,7 @@
     return item;
   }
   /** Compare static references, never read the sandboxed document after rendering. */
-  globalThis.createInspector = function (copy) {
+  globalThis.createInspector = function (copy, size) {
     const panel = el('inspector');
     let panes = [], pairs = [], selected, dual = false;
     function jump(pair) {
@@ -68,20 +68,61 @@
       }
       target.append(node('small', t('discovery')));
     }
+    function health() {
+      const target = el('health');
+      target.replaceChildren(node('small', t('healthHint')));
+      const old = !dual && panes.length === 2 ? panes[0].metadata.health : null;
+      const now = panes.at(-1).metadata.health;
+      const keys = new Set([...Object.keys(now), ...Object.keys(old || {})]);
+      if (!keys.size) target.append(node('p', t('noIssues')));
+      for (const key of keys) {
+        const prior = old?.[key]?.count || 0, count = now[key]?.count || 0;
+        target.append(node('h2', t(key) + ' · ' + (old ? prior + ' → ' : '') + count));
+        if (now[key]?.examples.length) target.append(node('p', now[key].examples.join(', ')));
+      }
+    }
+    function breakpoints() {
+      const target = el('breakpoints');
+      target.replaceChildren(node('small', t('breakHint')));
+      const left = panes[0].metadata.breakpoints, right = panes.at(-1).metadata.breakpoints;
+      const points = new Map([...left, ...right]);
+      if (!points.size) target.append(node('p', t('none')));
+      for (const px of [...points.keys()].sort((a,b) => a - b)) {
+        const label = points.get(px).label;
+        const side = !left.has(px) ? t('onlyAfter') : !right.has(px) ? t('onlyBefore') : '';
+        target.append(node('h2', label + (side && !dual && panes[0].mode === panes.at(-1).mode ? ' · ' + side : '')));
+        for (const value of [px - 1, px, px + 1]) {
+          if (value < 240 || value > 3840) continue;
+          const button = node('button', value + ' px');
+          button.onclick = () => size(value);
+          target.append(button);
+        }
+        if (dual || panes.length === 1) {
+          const compare = node('button', t('adjacent'));
+          compare.disabled = !dual && el('dual').dataset.unavailable === 'true';
+          compare.onclick = () => size(Math.max(px - 1, 240), Math.min(px + 1, 3840));
+          target.append(compare);
+        }
+      }
+    }
     function resources() {
-      const target = el('assets');
+      const target = el('resourcesList');
+      const query = el('resourceFilter').value.toLowerCase();
       target.replaceChildren();
       for (const view of panes) {
         const files = [...view.entries.values()];
         const loaded = files.filter(f => f.state === 'loaded');
-        const bytes = loaded.reduce((n, f) => n + f.size, 0);
+        const hits = loaded.filter(f => f.cached).length;
         target.append(node('h2', t(view.side) + ' · ' + view.file.sha.slice(0, 8)));
-        if (view.mode === 'repo') target.append(node('b', t('loaded') + ': ' + loaded.length + ' · ' + bytes + ' B'));
+        if (view.mode === 'repo') target.append(node('b', t('loaded') + ': ' + loaded.length + ' · ' + t('cacheHit') + ': ' + hits + ' · ' + t('transfer') + ': ' + view.transferred + ' B'));
         if (view.mode === 'active') target.append(node('small', t('detailsHint')));
-        if (!files.length) target.append(node('p', t('none')));
-        for (const { name, state, size } of files) {
-          const detail = state === 'loaded' ? size + ' B' : t(state === 'timeout' ? 'assetTimeout' : state);
+        const visible = files.filter(f => (!el('errorsOnly').checked || !['loaded','scriptsOff','blocked'].includes(f.state)) &&
+          (f.name + ' ' + (f.original || '')).toLowerCase().includes(query));
+        if (!visible.length) target.append(node('p', t('none')));
+        for (const { name, state, size, cached, original } of visible) {
+          const detail = state === 'loaded' ? size + ' B' + (cached ? ' · ' + t('cacheHit') : '') : t(state === 'timeout' ? 'assetTimeout' : state);
           const row = node('p', name + ' · ' + detail);
+          if (original && original !== name) row.prepend(node('small', original + ' →'));
           target.append(row);
         }
         if (view.count) target.append(node('small', t('resourceHint')));
@@ -94,7 +135,9 @@
     function refresh() {
       if (panel.hidden || !panes.length) return;
       const key = el('tool').value;
-      for (const name of ['outline','changes','assets','summary']) el(name).hidden = key !== name;
+      for (const name of ['outline','changes','assets','summary','health','breakpoints']) el(name).hidden = key !== name;
+      if (key === 'health') health();
+      if (key === 'breakpoints') breakpoints();
       if (key === 'outline') list();
       if (key === 'changes') changes();
       if (key === 'assets') resources();
@@ -114,9 +157,19 @@
     el('tool').onchange = refresh;
     el('filter').placeholder = t('find');
     el('filter').oninput = list;
+    el('resourceFilter').placeholder = t('filterResources');
+    el('resourceFilter').oninput = resources;
+    el('errorsOnly').onchange = resources;
+    // A pasteable report without URLs, file names, private identifiers or raw errors.
+    el('copyDetails').onclick = () => copy(panes.map(v => {
+      const counts = new Map();
+      for (const f of v.entries.values()) counts.set(f.state, (counts.get(f.state) || 0) + 1);
+      return [t(v.side), t(v.mode), v.width + ' × ' + v.height, v.transferred + ' B',
+        ...[...counts].map(([code, total]) => code + ': ' + total)].join(' · ');
+    }).join('\n'));
     el('notes').oninput = refresh;
     el('markdown').onclick = () => copy(markdown());
-    return { open, refresh, anchor: () => selected?.after?.anchor || '',
+    return { open, refresh, markdown, anchor: () => selected?.after?.anchor || '',
       resized() { if (!panel.hidden && el('tool').value === 'summary') refresh(); },
       set(next, twoWidths, anchor) {
         panes = next;
@@ -124,6 +177,9 @@
         pairs = review.headings(next.length === 2 && !dual ? next[0].metadata.headings : [], next.at(-1).metadata.headings);
         selected = anchor && pairs.find(p => p.after?.anchor === anchor);
         if (selected) jump(selected);
+        else if (anchor) for (const pane of next) {
+          if (pane.mode !== 'active') pane.send({ type: 'JUMP', id: anchor });
+        }
         refresh();
       }
     };

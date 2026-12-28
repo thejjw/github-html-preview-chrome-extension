@@ -3,7 +3,7 @@
 (async () => {
   'use strict';
   const el = id => document.getElementById(id), t = preferences.message;
-  const keys = ['language', 'theme', 'layout', 'width', 'height', 'zoom', 'reuse', 'outline', 'diagnostics'];
+  const keys = ['language', 'theme', 'layout', 'width', 'height', 'zoom', 'reuse', 'outline', 'diagnostics', 'compact'];
   let presets;
   function list() {
     el('presets').replaceChildren(...presets.map(({ name, width, height }, i) => {
@@ -28,7 +28,13 @@
     presets = [...prefs.presets];
     list();
   }
-  fill(await preferences.load());
+  try { fill(await preferences.load()); }
+  catch {
+    preferences.translate(el('recover'));
+    el('recover').hidden = false;
+    el('retry').onclick = () => location.reload();
+    return;
+  }
   // Do not let an initial storage read overwrite the user's first selection.
   el('settings').hidden = false;
   el('reset').onclick = () => fill(preferences.defaults);

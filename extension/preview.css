@@ -68,5 +68,35 @@ footer{margin-top:18px;justify-content:flex-end}
 #settings>label,.preset{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--edge)}
 #settings h1{font-size:23px}
 #settings p{color:GrayText}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+body{font:14px system-ui,sans-serif}
+header{gap:8px}
+#identity a{min-width:0}
+#crumbs{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:68%}
+#crumbs a{font-weight:500}
+#identity{flex:1 1 260px}
+#bands{flex:none}
+#navigation{flex-wrap:nowrap;overflow:auto}
+#navigation>*{flex:none}
+#navigation #prStatus{max-width:330px;white-space:normal}
+#navigation #prStatus:empty{display:none}
+#sizing{overflow:auto;flex-wrap:nowrap}
+#sizing>*{flex:none}
+.menu{max-height:70vh;max-width:95vw;overflow:auto}
+.menu a{padding:8px 14px}
+#paths label{display:flex;justify-content:space-between;align-items:center;margin-block:12px;gap:10px}
+#paths select{max-width:68%}
+#summary>*:not(pre),#assets>input,#assets>button{display:block;margin-block:10px}
+#resourceFilter,#drafts{width:100%}
+#health p,#breakpoints p{line-height:1.5}
+#breakpoints button{margin:2px}
+#breakpoints h2{font-size:14px}
+#assets small{display:block}
+.compact header,.compact nav,.compact .bar,.compact .band{padding:3px 6px;gap:4px}
+.compact button,.compact select,.compact summary,.compact input[type=number]{padding:3px 6px;min-height:25px}
+.folded #navigation,.folded #sizing,.folded #bands:not(:has(strong:not([hidden]))){display:none}
+.grip:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#stage{min-height:180px}
+@media(max-width:740px){#identity{flex-basis:100%}header>.group{flex-wrap:nowrap;overflow-x:auto}header>.group>*{flex:none}.band{gap:3px}.band select{max-width:38%}.band a{max-width:26%}#workspace{min-height:230px}body{overflow:auto}.menu{top:70px}}
 @media(max-width:740px){header,nav,.bar,.band{gap:4px;padding:5px}#identity{flex-basis:100%}main{flex-direction:column}.menu{position:fixed;top:95px;right:8px}.group{max-width:100%}#bands{flex-direction:column}.band a{max-width:27%}#inspector{position:fixed;inset:0 auto 0 0;width:min(92vw,340px);z-index:4;box-shadow:0 0 32px #0003}.bar{flex-wrap:nowrap;overflow:auto}.bar>*{flex:none}.band small{display:none}#navigation{flex-wrap:nowrap;overflow:auto}#navigation>*{flex:none}}
 @media(max-height:500px){body{overflow:auto}#workspace{min-height:340px}}
