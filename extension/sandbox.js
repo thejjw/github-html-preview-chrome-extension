@@ -8,11 +8,11 @@
   let inner, documentUrl, sequence = 0, started = false;
 
   // Only our parser asks for files. The inner document has no asset request channel.
-  function get(path, css) {
+  function get(path, css, original) {
     return new Promise((resolve, reject) => {
       const id = ++sequence;
       waiting.set(id, ({ value, error }) => error ? reject(Error(error)) : resolve(value));
-      send({ type: 'ASSET', path, css, id });
+      send({ type: 'ASSET', path, css, id, original: original.split(/[?#]/)[0].slice(0, 300) });
     });
   }
 
@@ -43,6 +43,12 @@
     const xhtml = /\.xhtml$/i.test(file.path);
     const doc = new DOMParser().parseFromString(html, xhtml ? 'application/xhtml+xml' : 'text/html');
     if (!doc.head || !doc.body || doc.querySelector('parsererror')) throw Error('invalid');
+    const base = doc.querySelector('base[href]')?.getAttribute('href')?.trim();
+    if (base) {
+      const target = relative(base, file.path, file.site);
+      if (target) file.documentBase = target.path;
+      else file.ignoredBase = true;
+    }
     const metadata = describeDocument(doc, file, !active);
     const issues = new Set();
     const fail = (kind, url, reason = 'missing') => {
@@ -51,7 +57,7 @@
       send({ type: 'FAIL', kind, url: url.slice(0, 1024), reason });
     };
     const resolve = resources(file, mode, get, fail);
-    const links = new Set(), external = new Set();
+    const links = new Map(), external = new Set(), sources = new Set();
     const skipped = mode === 'local' && (doc.querySelector('script,link[rel=stylesheet]') !== null ||
       [...doc.querySelectorAll('img[src],img[srcset]')].some(node => !/^(data:|blob:)/i.test(node.getAttribute('src') || '')));
     doc.querySelectorAll('base,object,embed,portal,frame,frameset,meta[http-equiv]').forEach(n => n.remove());
@@ -78,11 +84,15 @@
       if (value.startsWith('#')) continue;
       node.removeAttribute('href');
       if (!value || (active && /^javascript:/i.test(value))) continue;
-      const target = relative(value, file.path);
+      const target = relative(value, file.documentBase ?? file.path, file.site);
       let hint = file.disabledHint;
-      if (target && !file.gist && GitHubHtmlPreview.HTML.test(target.path) && (links.has(target.path) || links.size < 100)) {
-        links.add(target.path);
-        hint = file.linkHint;
+      if (target && !file.gist && target.path.length < 1024) {
+        const path = target.path + (target.directory ? 'index.html' : '');
+        const key = path + target.hash;
+        if (GitHubHtmlPreview.HTML.test(path) && (links.has(key) || links.size < 100)) {
+          links.set(key, { path, hash: target.hash.slice(0, 600), guess: target.directory });
+          hint = file.linkHint;
+        } else if (!GitHubHtmlPreview.HTML.test(path) && sources.size < 50) sources.add(path);
       } else if (/^https:\/\//i.test(value) && (external.has(value) || external.size < 50)) {
         external.add(value);
         hint = file.externalHint;
@@ -148,7 +158,7 @@
       documentUrl = 'about:srcdoc';
       inner.srcdoc = '<!doctype html>\n' + doc.documentElement.outerHTML;
     }
-    const ready = () => send({ type: 'READY', links: [...links], external: [...external], skipped, metadata });
+    const ready = () => send({ type: 'READY', links: [...links.values()], sources: [...sources], external: [...external], skipped, metadata });
     if (!active) inner.addEventListener('load', ready, { once: true });
     document.body.replaceChildren(inner);
     if (active) ready();

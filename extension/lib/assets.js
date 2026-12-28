@@ -23,8 +23,28 @@
     }
   }
 
+  // Successful original bytes only. Keep the cache scoped to live repository panes.
+  const bytes = new Map(), limit = 16 * 1024 * 1024;
+  let used = 0, epoch = 0;
+  const scope = file => file.base + '@' + file.sha;
+  function drop(key) {
+    used -= bytes.get(key).data.size;
+    bytes.delete(key);
+  }
+  globalThis.retainAssets = function (views) {
+    const live = new Set(views.filter(v => v.mode === 'repo').map(v => scope(v.file)));
+    epoch++;
+    for (const [key, item] of bytes) if (!live.has(item.scope)) drop(key);
+  };
+  function store(key, file, data) {
+    if (bytes.has(key)) drop(key);
+    while (used + data.size > limit || bytes.size >= 128) drop(bytes.keys().next().value);
+    used += data.size;
+    bytes.set(key, { scope: scope(file), data });
+  }
   /** One immutable repository and bounded cache per render. Never cache rewritten CSS. */
-  globalThis.assetReader = function (file, signal, progress) {
+  globalThis.assetReader = function (file, signal, progress, fresh = false) {
+    const generation = epoch;
     const cache = new Map();
     let remaining = 12 * 1024 * 1024;
     return async function readAsset(path, css) {
@@ -35,8 +55,25 @@
       if (!Object.hasOwn(types, ext) || (ext === 'css') !== css) throw Error('unsupported');
       if (cache.has(path)) return cache.get(path);
       if (cache.size >= 48 || remaining <= 0) throw Error('budget');
+      function convert(data) {
+        if (css) return data.text();
+        const reader = new FileReader();
+        return new Promise((resolve, reject) => {
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(data.slice(0, data.size, types[ext]));
+        });
+      }
       async function load() {
         if (remaining <= 0) throw Error('budget');
+        const key = scope(file) + '/' + path;
+        const hit = !fresh && bytes.get(key);
+        if (hit) {
+          remaining -= hit.data.size;
+          if (remaining < 0) throw Error('budget');
+          progress(0, path, hit.data.size);
+          return convert(hit.data);
+        }
         const encoded = encodePath(path);
         const request = file.base + '/raw/' + file.sha + '/' + encoded;
         const controller = new AbortController();
@@ -65,13 +102,8 @@
         // Private Raw redirects can carry a temporary token. Never forward that URL.
         if (decodeURIComponent(url.origin + url.pathname) !== decodeURIComponent(file.rawRoot + encoded)) throw Error('redirect');
         if (/text\/html/i.test(type) || (!css && !data.size)) throw Error('missing');
-        if (css) return data.text();
-        const reader = new FileReader();
-        return new Promise((resolve, reject) => {
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = reject;
-          reader.readAsDataURL(data.slice(0, data.size, types[ext]));
-        });
+        if (!signal.aborted && generation === epoch) store(key, file, data);
+        return convert(data);
       }
       const pending = new Promise((resolve, reject) => {
         queue[css ? 0 : 1].push({ load, signal, resolve, reject });

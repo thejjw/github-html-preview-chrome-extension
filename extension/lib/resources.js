@@ -2,13 +2,17 @@
 // Copyright (c) 2026 Jaewoo Jeon (@thejjw)
 (() => {
   'use strict';
-  // Resolve against a synthetic site root: /images and ../images cannot change repository.
-  function relative(value, path) {
-    if (!value || /^(?:[a-z][\w+.-]*:|\/\/|#)|\\/i.test(value)) return null;
+  // A site is a virtual directory on one pinned revision. Never interpret a base as a host.
+  function relative(value, path, site = {}) {
+    if (!value || /^(?:[a-z][\w+.-]*:|\/\/|#)|\\/i.test(value) || /%(?:2f|5c|25|2e)/i.test(value.split(/[?#]/)[0])) return null;
     try {
-      const url = new URL(value, 'https://repo.invalid/' + GitHubHtmlPreview.encodePath(path));
+      const root = site.root || '', prefix = site.prefix || '';
+      if (root && !path.startsWith(root)) return null;
+      const url = new URL(value, 'https://repo.invalid/' + GitHubHtmlPreview.encodePath(path.slice(root.length)));
       if (url.origin !== 'https://repo.invalid') return null;
-      return { path: decodeURIComponent(url.pathname.slice(1)), suffix: url.search + url.hash, hash: url.hash };
+      let dest = decodeURIComponent(url.pathname.slice(1));
+      if (value.startsWith('/') && prefix && (dest === prefix || dest.startsWith(prefix + '/'))) dest = dest.slice(prefix.length + 1);
+      return { path: root + dest, suffix: url.search + url.hash, hash: url.hash, directory: url.pathname.endsWith('/') };
     } catch { return null; }
   }
 
@@ -68,7 +72,7 @@
           fail(css ? 'css' : 'asset', value, 'blocked');
           return '';
         }
-        const part = relative(value, path);
+        const part = relative(value, path, file.site);
         if (mode === 'active') {
           if (part && file.rawRoot) return file.rawRoot + GitHubHtmlPreview.encodePath(part.path) + part.suffix;
           const https = value.replace(/^http:\/\//i, 'https://').replace(/^\/\//, 'https://');
@@ -83,9 +87,10 @@
         try {
           const key = (css ? 'css:' : 'asset:') + part.path;
           // Two concurrent stylesheets may import each other. Memoize bytes only.
-          if (!downloads.has(key)) downloads.set(key, get(part.path, css));
+          if (!downloads.has(key)) downloads.set(key, get(part.path, css, value));
           let result = await downloads.get(key);
           if (css) {
+            file.inspectCss?.(result);
             const body = await rewriteCss(result, resolver(part.path, [...ancestors, part.path]));
             result = 'data:text/css;charset=utf-8,' + encodeURIComponent(body);
           }
@@ -100,7 +105,7 @@
       resolve.repository = mode === 'repo';
       return resolve;
     }
-    return resolver(file.path);
+    return resolver(file.documentBase ?? file.path);
   }
   globalThis.previewResources = { relative, rewriteCss, srcset, resources };
 })();
