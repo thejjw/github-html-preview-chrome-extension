@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: zlib-acknowledgement
 // Copyright (c) 2026 Jaewoo Jeon (@thejjw)
-importScripts('lib/core.js', 'lib/raw-mime-rules.js');
+importScripts('lib/core.js', 'lib/review.js', 'lib/raw-mime-rules.js');
 const core = GitHubHtmlPreview;
 const rules = GitHubRawMimeRules.createManager(chrome.declarativeNetRequest);
 const previewUrl = chrome.runtime.getURL('preview.html');
@@ -16,7 +16,7 @@ function queue(operation) {
   return result;
 }
 // SESSION and navigation callbacks queue behind this operation until the tab is bound.
-async function openPreview(value, origin, before) {
+async function openPreview(value, origin, before, files = [], revision = '') {
   const page = core.parseBlobUrl(value);
   if (!page || !origin) throw Error('unavailable');
   const { reuse } = await chrome.storage.local.get('reuse');
@@ -39,8 +39,18 @@ async function openPreview(value, origin, before) {
   const name = key(tab.id);
   const old = !fresh && (await session.get(name))[name];
   try {
+    const context = review.context(value);
+    const queue = files.slice(0, 100).flatMap(item => {
+      const file = core.parseBlobUrl(item.url), base = core.parseBlobUrl(item.before);
+      if (!review.pinned(file) || file.gist || item.url.length > 2048) return [];
+      return [{ url: file.sourceUrl, before: review.pinned(base) && !base.gist ? base.sourceUrl : '',
+        change: ['added', 'deleted', 'renamed', 'modified'].includes(item.change) ? item.change : '' }];
+    });
+    const pr = origin.url?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=\/|$)/)?.[0];
     await session.set({ [name]: { id, windowId: tab.windowId, origin: origin.id, source: page.sourceUrl,
-      before: core.parseBlobUrl(before)?.sourceUrl || '' } });
+      before: context ? '' : core.parseBlobUrl(before)?.sourceUrl || '', context, files: queue, pr: pr || '',
+      revision: pr && /\/pull\/\d+\/(?:files|changes)$/.test(new URL(origin.url).pathname) &&
+        core.SHA.test(revision) ? revision : '' } });
     if (!fresh) await chrome.tabs.update(tab.id, { url, active: true });
   } catch (error) {
     if (old) await session.set({ [name]: old });
@@ -53,7 +63,7 @@ async function openPreview(value, origin, before) {
 /** Only a bound extension preview may access its session metadata or Raw rules. */
 async function handle(message, sender) {
   if (message.type === 'OPEN' && sender.frameId === 0 && sender.url?.startsWith('https://github.com/')) {
-    return openPreview(message.url, sender.tab, message.before);
+    return openPreview(message.url, sender.tab, message.before, message.files, message.revision);
   }
   const tabId = GitHubRawMimeRules.previewTabId(sender, previewUrl);
   if (tabId === null || sender.frameId !== 0) throw Error('expired');
@@ -66,7 +76,8 @@ async function handle(message, sender) {
   if (message.type === 'SAVE') {
     const source = core.parseBlobUrl(message.source), pinned = core.parseBlobUrl(message.pinned);
     if (!source || !pinned) throw Error('unavailable');
-    await session.set({ [name]: { ...record, source: source.sourceUrl, pinned: pinned.sourceUrl,
+    const context = source.sourceUrl === record.source && !message.before ? record.context : null;
+    await session.set({ [name]: { ...record, context, source: source.sourceUrl, pinned: pinned.sourceUrl,
       before: core.parseBlobUrl(message.before)?.sourceUrl || '' } });
   } else if (message.type === 'RULES') {
     if (message.enabled && !await chrome.permissions.contains({ origins: [GitHubRawMimeRules.RAW_ORIGIN] })) throw Error('permission');

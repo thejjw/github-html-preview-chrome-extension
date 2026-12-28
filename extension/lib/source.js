@@ -50,5 +50,11 @@
       pinned: page.base + '/blob/' + sha + '/' + core.encodePath(path),
       rawRoot: 'https://raw.githubusercontent.com/' + page.owner + '/' + page.repo + '/' + sha + '/' };
   }
-  globalThis.previewSource = { load, gistOrigins };
+  /** Check the original PR, never a URL supplied by previewed content. */
+  async function checkRevision({ pr, origin }, signal) {
+    const head = await chrome.tabs.sendMessage(origin, { type: 'PR_HEAD', pr }, { frameId: 0 }).catch(() => null);
+    signal.throwIfAborted();
+    return core.SHA.test(head) ? head : core.checkRevision(pr, signal);
+  }
+  globalThis.previewSource = { load, gistOrigins, checkRevision };
 })();

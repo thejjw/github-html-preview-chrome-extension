@@ -6,12 +6,13 @@
   const marker = 'data-local-html-preview';
   let scheduled = false;
   let previous = '', shared = '';
+  let discovered = [], revision = '';
 
   async function open(url, before, button) {
     if (button?.disabled) return;
     if (button) button.disabled = true;
     try {
-      const result = await chrome.runtime.sendMessage({ type: 'OPEN', url, before });
+      const result = await chrome.runtime.sendMessage({ type: 'OPEN', url, before, files: discovered, revision });
       if (!result?.ok) throw Error();
     } catch {
       const notice = document.createElement('span');
@@ -48,15 +49,17 @@
       document.querySelectorAll('[' + marker + ']').forEach(el => el.remove());
       shared = '';
     }
+    discovered = [];
+    revision = '';
     const page = core.parseBlobUrl(location.href);
     if (page) {
       const raw = document.querySelector('a[data-testid="raw-button"], a[data-testid="raw-file-button"], a[href*="/raw/"], #raw-url');
       if (raw) attach(raw.parentElement, page.sourceUrl, '', raw);
-      if (location.hash === '#htmlpreview' && shared !== page.sourceUrl) {
-        shared = page.sourceUrl;
+      if (/^#htmlpreview(?:\?|$)/.test(location.hash) && shared !== location.href) {
+        shared = location.href;
         history.replaceState(history.state, '', location.pathname + location.search);
-        open(page.sourceUrl);
-      }
+        open(shared);
+      } else if (!location.hash) shared = '';
       return;
     }
     if (/\/(pull\/\d+|commit\/|compare\/)/.test(location.pathname)) {
@@ -64,6 +67,7 @@
       const toc = document.querySelector('details-menu[src*="/show_toc?"]');
       const range = toc && new URL(toc.getAttribute('src'), location.origin).searchParams;
       const base = range?.get('sha1'), head = range?.get('sha2');
+      if (core.SHA.test(head)) revision = head;
       const repo = location.origin + '/' + location.pathname.split('/').slice(1, 3).join('/');
       for (const file of document.querySelectorAll('.js-file, [data-file-path], [data-testid="diff-file"]')) {
         const header = file.querySelector('.file-header, [data-testid="file-header"], [data-testid="diff-file-header"]');
@@ -76,11 +80,16 @@
         const parent = header.querySelector('.file-info') || header;
         const previousPath = header.dataset.oldPath || file.dataset.oldPath || path;
         const original = core.SHA.test(base) && previousPath && repo + '/blob/' + base + '/' + core.encodePath(previousPath);
-        if (header.dataset.fileDeleted === 'true' && original) attach(parent, original);
-        else if (link) {
-          const compare = original && core.parseBlobUrl(link.href).target.startsWith(head + '/') &&
-            header.dataset.fileAdded !== 'true';
-          attach(parent, link.href, compare ? original : '');
+        const removed = header.dataset.fileDeleted === 'true';
+        const added = header.dataset.fileAdded === 'true';
+        const url = removed && original ? original : link?.href;
+        if (!url || !core.parseBlobUrl(url)) continue;
+        const before = !removed && !added && original && core.parseBlobUrl(url).target.startsWith(head + '/') ? original : '';
+        attach(parent, url, before);
+        if (discovered.length < 100 && !discovered.some(item => item.url === url)) {
+          const change = removed ? 'deleted' : added ? 'added' : previousPath !== path ? 'renamed' :
+            header.dataset.fileModified === 'true' ? 'modified' : '';
+          discovered.push({ url, before, change });
         }
       }
     } else {
@@ -103,7 +112,12 @@
 
   // Same-origin fallback when Chrome blocks cookies in extension-initiated requests.
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
-    if (message.type !== 'SOURCE' || !sender.url?.startsWith(chrome.runtime.getURL('preview.html?'))) return;
+    if (!sender.url?.startsWith(chrome.runtime.getURL('preview.html?'))) return;
+    if (message.type === 'PR_HEAD' && core.pullRequest(message.pr)) {
+      core.checkRevision(message.pr, AbortSignal.timeout(10000)).then(reply, () => reply(null));
+      return true;
+    }
+    if (message.type !== 'SOURCE') return;
     const page = core.parseBlobUrl(message.url);
     if (!page || page.gist) return;
     if (message.initial && page.sourceUrl === core.parseBlobUrl(location.href)?.sourceUrl) {

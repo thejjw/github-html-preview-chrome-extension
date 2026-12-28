@@ -99,7 +99,29 @@
     return extractSource(texts, page);
   }
 
-  const api = { parseBlobUrl, validateHtml, extractSource, fetchSource, download, encodePath, MAX_HTML_BYTES, SHA, HTML };
+  /** Only the complete PR diff carries the current head, not a commit range. */
+  function pullRequest(value) {
+    return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(value) &&
+      new URL(value).href === value;
+  }
+
+  /** Resolve an unambiguous diff head from a bounded, same-PR GitHub response. */
+  async function checkRevision(pr, signal) {
+    if (!pullRequest(pr)) throw Error('prFailed');
+    const { data, url } = await download(pr + '/files', signal, 32 * 1024 * 1024);
+    const path = (url.origin + url.pathname).toLowerCase(), base = pr.toLowerCase();
+    if (![base + '/files', base + '/changes'].includes(path)) throw Error('prFailed');
+    const html = await data.text(), heads = new Set();
+    for (const [, src] of html.matchAll(/<details-menu\b[^>]*?\ssrc=["']([^"']*\/show_toc\?[^"']+)["']/gi)) {
+      const toc = new URL(src.replaceAll('&amp;', '&'), pr);
+      const head = toc.searchParams.get('sha2');
+      if ((toc.origin + toc.pathname).toLowerCase() === base + '/show_toc' && SHA.test(head)) heads.add(head);
+    }
+    if (heads.size !== 1) throw Error('prFailed');
+    return heads.values().next().value;
+  }
+
+  const api = { parseBlobUrl, validateHtml, extractSource, fetchSource, download, encodePath, MAX_HTML_BYTES, SHA, HTML, pullRequest, checkRevision };
   if (typeof module === 'object') module.exports = api;
   else root.GitHubHtmlPreview = api;
 })(globalThis);
