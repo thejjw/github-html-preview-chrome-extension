@@ -23,7 +23,7 @@
     "service_worker": "background.js"
   },
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; object-src 'none'; connect-src https://github.com https://raw.githubusercontent.com https://gist.github.com https://gist.githubusercontent.com",
+    "extension_pages": "default-src 'self'; object-src 'none'; connect-src 'self' https://github.com https://raw.githubusercontent.com https://gist.github.com https://gist.githubusercontent.com",
     "sandbox": "sandbox allow-scripts; default-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https: data: blob:; connect-src * data: blob:; style-src 'self' 'unsafe-inline' data: https:; img-src https: data: blob:; font-src https: data: blob:; media-src https: data: blob:; frame-src 'self' data: blob:"
   },
   "content_scripts": [
@@ -60,5 +60,9 @@
     }
   },
   "default_locale": "en",
-  "incognito": "split"
+  "incognito": "split",
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
 }

@@ -45,7 +45,7 @@
     "message": "Rendering mode"
   },
   "warning": {
-    "message": "Scripts can send this document to external servers. Only run code you trust."
+    "message": "Scripts can send document contents to other hosts, including ones not listed here. Only run trusted code."
   },
   "repoHint": {
     "message": "Loads static files from this GitHub revision. Scripts stay off."
@@ -54,10 +54,10 @@
     "message": "GitHub Raw access is needed for repository assets."
   },
   "rawDenied": {
-    "message": "Raw CSS or JavaScript may not load without GitHub Raw access."
+    "message": "GitHub Raw permission is off. Linked CSS or scripts may fail."
   },
   "allow": {
-    "message": "Continue"
+    "message": "Allow once"
   },
   "cancel": {
     "message": "Cancel"
@@ -163,5 +163,290 @@
   },
   "noBase": {
     "message": "Could not load an earlier version at this path."
+  },
+  "preferences": {
+    "message": "Preferences"
+  },
+  "theme": {
+    "message": "Appearance"
+  },
+  "language": {
+    "message": "Language"
+  },
+  "dark": {
+    "message": "Dark"
+  },
+  "light": {
+    "message": "Light"
+  },
+  "system": {
+    "message": "System"
+  },
+  "saved": {
+    "message": "Saved"
+  },
+  "save": {
+    "message": "Save"
+  },
+  "reset": {
+    "message": "Reset"
+  },
+  "presets": {
+    "message": "Saved sizes"
+  },
+  "presetName": {
+    "message": "Preset name"
+  },
+  "remove": {
+    "message": "Remove"
+  },
+  "height": {
+    "message": "Height"
+  },
+  "rotate": {
+    "message": "Rotate viewport"
+  },
+  "zoom": {
+    "message": "Zoom"
+  },
+  "fit": {
+    "message": "Fit"
+  },
+  "actual": {
+    "message": "Actual size"
+  },
+  "auto": {
+    "message": "Auto"
+  },
+  "layout": {
+    "message": "Comparison layout"
+  },
+  "split": {
+    "message": "Side by side"
+  },
+  "flip": {
+    "message": "Flip"
+  },
+  "overlay": {
+    "message": "Overlay"
+  },
+  "opacity": {
+    "message": "After opacity"
+  },
+  "dual": {
+    "message": "Two widths"
+  },
+  "single": {
+    "message": "Single view"
+  },
+  "mobile": {
+    "message": "Mobile"
+  },
+  "desktop": {
+    "message": "Desktop"
+  },
+  "review": {
+    "message": "Review"
+  },
+  "outline": {
+    "message": "Outline"
+  },
+  "find": {
+    "message": "Filter headings"
+  },
+  "changes": {
+    "message": "Document changes"
+  },
+  "assets": {
+    "message": "Resources"
+  },
+  "inspect": {
+    "message": "Inspect"
+  },
+  "markdown": {
+    "message": "Copy Markdown"
+  },
+  "notes": {
+    "message": "Review notes (not saved)"
+  },
+  "headings": {
+    "message": "Headings"
+  },
+  "images": {
+    "message": "Images"
+  },
+  "scripts": {
+    "message": "External scripts"
+  },
+  "styles": {
+    "message": "Stylesheets"
+  },
+  "origins": {
+    "message": "Referenced origins"
+  },
+  "none": {
+    "message": "None detected"
+  },
+  "onlyBefore": {
+    "message": "Before only"
+  },
+  "onlyAfter": {
+    "message": "After only"
+  },
+  "headingLink": {
+    "message": "Copy section link"
+  },
+  "jumpStatic": {
+    "message": "Section navigation is available in static modes."
+  },
+  "scriptsOn": {
+    "message": "Scripts on"
+  },
+  "scriptsOff": {
+    "message": "Scripts off"
+  },
+  "queue": {
+    "message": "Files found on this page"
+  },
+  "prev": {
+    "message": "Previous file"
+  },
+  "next": {
+    "message": "Next file"
+  },
+  "pr": {
+    "message": "View PR"
+  },
+  "added": {
+    "message": "Added"
+  },
+  "modified": {
+    "message": "Modified"
+  },
+  "renamed": {
+    "message": "Renamed"
+  },
+  "deleted": {
+    "message": "Deleted"
+  },
+  "fresh": {
+    "message": "Already up to date"
+  },
+  "updated": {
+    "message": "Updated"
+  },
+  "retained": {
+    "message": "Still showing"
+  },
+  "blocked": {
+    "message": "Blocked by mode"
+  },
+  "loaded": {
+    "message": "Loaded"
+  },
+  "budget": {
+    "message": "Resource limit reached"
+  },
+  "unsupported": {
+    "message": "Unsupported type or path"
+  },
+  "redirect": {
+    "message": "Unsupported redirect"
+  },
+  "missing": {
+    "message": "Missing or inaccessible"
+  },
+  "assetLarge": {
+    "message": "File too large"
+  },
+  "unknown": {
+    "message": "Blocked or unavailable"
+  },
+  "failedCount": {
+    "message": "Unavailable"
+  },
+  "progress": {
+    "message": "Loading resources"
+  },
+  "canceled": {
+    "message": "Loading canceled"
+  },
+  "again": {
+    "message": "Retry resources"
+  },
+  "shared": {
+    "message": "Load shared comparison"
+  },
+  "linkedHint": {
+    "message": "Choose from Linked pages in the toolbar"
+  },
+  "externalHint": {
+    "message": "Choose from External links in the toolbar"
+  },
+  "close": {
+    "message": "Close"
+  },
+  "choose": {
+    "message": "Select"
+  },
+  "saveError": {
+    "message": "Could not save"
+  },
+  "diagnostics": {
+    "message": "Show resource warnings"
+  },
+  "summary": {
+    "message": "Review summary"
+  },
+  "detailsHint": {
+    "message": "Static references only. Runtime requests may differ."
+  },
+  "resourceHint": {
+    "message": "Check your GitHub access and file paths. Retry after correcting the cause."
+  },
+  "compareHint": {
+    "message": "Choose two revisions to see structural changes."
+  },
+  "shortcuts": {
+    "message": "Keyboard shortcuts"
+  },
+  "scale": {
+    "message": "Viewport"
+  },
+  "newCompare": {
+    "message": "Compare revisions"
+  },
+  "reloadHint": {
+    "message": "Use local mode after opening a new file or revision."
+  },
+  "discovery": {
+    "message": "Only the first 200 headings and 500 references per type are compared."
+  },
+  "swap": {
+    "message": "Switch revision"
+  },
+  "menu": {
+    "message": "More options"
+  },
+  "continueAction": {
+    "message": "Continue"
+  },
+  "additional": {
+    "message": "Second width"
+  },
+  "prCheck": {
+    "message": "Check for newer revision"
+  },
+  "prChanged": {
+    "message": "PR revision changed. Open the PR to review it."
+  },
+  "prFailed": {
+    "message": "Could not check the revision. Open the PR on GitHub."
+  },
+  "disabledHint": {
+    "message": "This link is disabled in the preview. Open the source to inspect it."
+  },
+  "prSame": {
+    "message": "PR head unchanged since opening"
   }
 }

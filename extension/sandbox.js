@@ -4,13 +4,15 @@
   'use strict';
   const { relative, rewriteCss, srcset, resources } = previewResources;
   const send = data => parent.postMessage(data, '*');
-  let inner, waiting, started = false;
+  const waiting = new Map();
+  let inner, documentUrl, sequence = 0, started = false;
 
   // Only our parser asks for files. The inner document has no asset request channel.
   function get(path, css) {
     return new Promise((resolve, reject) => {
-      waiting = value => value ? resolve(value) : reject();
-      send({ type: 'ASSET', path, css });
+      const id = ++sequence;
+      waiting.set(id, ({ value, error }) => error ? reject(Error(error)) : resolve(value));
+      send({ type: 'ASSET', path, css, id });
     });
   }
 
@@ -41,7 +43,13 @@
     const xhtml = /\.xhtml$/i.test(file.path);
     const doc = new DOMParser().parseFromString(html, xhtml ? 'application/xhtml+xml' : 'text/html');
     if (!doc.head || !doc.body || doc.querySelector('parsererror')) throw Error('invalid');
-    const fail = (kind, url) => send({ type: 'FAIL', kind, url });
+    const metadata = describeDocument(doc, file, !active);
+    const issues = new Set();
+    const fail = (kind, url, reason = 'missing') => {
+      if (!url || issues.size >= 100 || issues.has(url)) return;
+      issues.add(url);
+      send({ type: 'FAIL', kind, url: url.slice(0, 1024), reason });
+    };
     const resolve = resources(file, mode, get, fail);
     const links = new Set(), external = new Set();
     const skipped = mode === 'local' && (doc.querySelector('script,link[rel=stylesheet]') !== null ||
@@ -52,6 +60,7 @@
       else embedded.removeAttribute('src');
     }
     if (!active) {
+      for (const script of doc.querySelectorAll('script[src]')) fail('script', script.getAttribute('src'), 'scriptsOff');
       doc.querySelectorAll('script,audio,video,track,svg animate,svg set').forEach(n => n.remove());
       for (const form of doc.querySelectorAll('form')) form.replaceWith(...form.childNodes);
       for (const node of doc.querySelectorAll('*')) {
@@ -67,41 +76,54 @@
     for (const node of doc.querySelectorAll('a,area')) {
       const value = (node.getAttribute('href') || '').trim();
       if (value.startsWith('#')) continue;
+      node.removeAttribute('href');
+      if (!value || (active && /^javascript:/i.test(value))) continue;
       const target = relative(value, file.path);
-      if (target && !file.gist && GitHubHtmlPreview.HTML.test(target.path)) {
-        if (links.size < 100) links.add(target.path);
-        node.removeAttribute('href');
-      } else {
-        if (/^https:\/\//i.test(value) && external.size < 50) external.add(value);
-        node.removeAttribute('href');
+      let hint = file.disabledHint;
+      if (target && !file.gist && GitHubHtmlPreview.HTML.test(target.path) && (links.has(target.path) || links.size < 100)) {
+        links.add(target.path);
+        hint = file.linkHint;
+      } else if (/^https:\/\//i.test(value) && (external.has(value) || external.size < 50)) {
+        external.add(value);
+        hint = file.externalHint;
       }
+      if (!node.hasAttribute('title')) node.setAttribute('title', hint);
+      if (hint !== file.disabledHint) node.setAttribute('data-preview-link', '');
+    }
+    const work = [];
+    async function rewrite(node, name, css = false) {
+      const value = await resolve(node.getAttribute(name), css);
+      if (value) node.setAttribute(name, value);
+      else if (css) node.remove();
+      else node.removeAttribute(name);
     }
     for (const node of doc.querySelectorAll('link')) {
-      if (mode === 'local' || !node.relList?.contains('stylesheet')) { node.remove(); continue; }
-      const url = await resolve(node.getAttribute('href') || '', true);
-      if (url) node.setAttribute('href', url);
-      else node.remove();
+      if (!node.relList?.contains('stylesheet') || !node.hasAttribute('href')) node.remove();
+      else work.push(rewrite(node, 'href', true));
     }
+    if (mode !== 'local') {
+      for (const node of doc.querySelectorAll('style')) work.push(rewriteCss(node.textContent, resolve).then(css => { node.textContent = css; }));
+      for (const node of doc.querySelectorAll('[style]')) work.push(rewriteCss(node.getAttribute('style'), resolve).then(css => node.setAttribute('style', css)));
+    }
+    // Reserve the bounded asset budget for style dependencies before image fanout.
+    await Promise.all(work);
+    work.length = 0;
     for (const [selector, name] of [
       ['img,script,audio,video,source,track,input', 'src'], ['video', 'poster'], ['image,use', 'href']
     ]) {
-      for (const node of doc.querySelectorAll(selector)) {
-        if (!node.hasAttribute(name)) continue;
-        const value = await resolve(node.getAttribute(name));
-        if (value) node.setAttribute(name, value);
-        else node.removeAttribute(name);
-      }
+      for (const node of doc.querySelectorAll(selector)) if (node.hasAttribute(name)) work.push(rewrite(node, name));
     }
     for (const node of doc.querySelectorAll('source[srcset],img[srcset]')) {
-      const value = await srcset(node.getAttribute('srcset'), resolve);
-      if (value) node.setAttribute('srcset', value);
-      else node.removeAttribute('srcset');
+      work.push(srcset(node.getAttribute('srcset'), resolve).then(value => {
+        if (value) node.setAttribute('srcset', value);
+        else node.removeAttribute('srcset');
+      }));
     }
-    if (mode !== 'local') {
-      for (const node of doc.querySelectorAll('style')) node.textContent = await rewriteCss(node.textContent, resolve);
-      for (const node of doc.querySelectorAll('[style]')) node.setAttribute('style', await rewriteCss(node.getAttribute('style'), resolve));
-    }
+    await Promise.all(work);
     const create = tag => doc.createElementNS('http://www.w3.org/1999/xhtml', tag);
+    const hints = create('style');
+    hints.textContent = '@layer previewHints{:where([data-preview-link]){color:LinkText;text-decoration:underline;cursor:help}}';
+    doc.head.prepend(hints);
     const csp = create('meta');
     csp.setAttribute('http-equiv', 'Content-Security-Policy');
     csp.setAttribute('content', active
@@ -120,11 +142,16 @@
     if (xhtml) {
       const xml = new XMLSerializer().serializeToString(doc.documentElement);
       const url = URL.createObjectURL(new Blob([xml], { type: 'application/xhtml+xml' }));
-      inner.onload = () => URL.revokeObjectURL(url);
+      documentUrl = url;
       inner.src = url;
-    } else inner.srcdoc = '<!doctype html>\n' + doc.documentElement.outerHTML;
+    } else {
+      documentUrl = 'about:srcdoc';
+      inner.srcdoc = '<!doctype html>\n' + doc.documentElement.outerHTML;
+    }
+    const ready = () => send({ type: 'READY', links: [...links], external: [...external], skipped, metadata });
+    if (!active) inner.addEventListener('load', ready, { once: true });
     document.body.replaceChildren(inner);
-    send({ type: 'READY', links: [...links], external: [...external], skipped });
+    if (active) ready();
   }
 
   addEventListener('message', event => {
@@ -133,10 +160,11 @@
       if (data?.type === 'RENDER' && !started) {
         started = true;
         prepare(data).catch(() => send({ type: 'INVALID' }));
-      } else if (data?.type === 'RESOURCE' && waiting) {
-        const done = waiting;
-        waiting = null;
-        done(data.value);
+      } else if (data?.type === 'RESOURCE' && waiting.has(data.id)) {
+        waiting.get(data.id)(data);
+        waiting.delete(data.id);
+      } else if (data?.type === 'JUMP' && inner?.getAttribute('sandbox') === '') {
+        inner.contentWindow.location.replace(documentUrl + '#' + encodeURIComponent(data.id));
       } else if (data?.type === 'SYNC') inner?.contentWindow.postMessage(data, '*');
     } else if (inner && event.source === inner.contentWindow) {
       if (data?.type === 'FAIL' && typeof data.url === 'string' && typeof data.kind === 'string') {
