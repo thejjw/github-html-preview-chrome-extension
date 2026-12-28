@@ -30,6 +30,24 @@ test('paths resolve within the selected root, respecting a deployment prefix onl
   assert.equal(resolve('//cdn.test/a'), null);
 });
 
+test('download retries transient responses once, respects backoff and cancellation', async t => {
+  const get = t.mock.method(global, 'fetch');
+  for (const [status, wait, expected] of [[404,0,1],[401,0,1],[403,0,1],[429,60,1],[429,0,2],[503,0,2]]) {
+    let hits = 0;
+    get.mock.mockImplementation(async () => {
+      hits++;
+      return new Response('unavailable', { status, headers: { 'Retry-After': String(wait) } });
+    });
+    await assert.rejects(core.download(base, new AbortController().signal, 256));
+    assert.equal(hits, expected);
+  }
+  const controller = new AbortController();
+  const last = get.mock.callCount();
+  const request = core.download(base, controller.signal, 256);
+  setImmediate(() => controller.abort());
+  await assert.rejects(request, { name: 'AbortError' });
+  assert.equal(get.mock.callCount(), last + 1);
+});
 test('diff discovery separates new, renamed, modified and deleted paths from arbitrary hunk text', () => {
   const diff = ['diff --git a/file.txt b/file.txt','--- a/file.txt','+++ b/file.txt','@@ -1 +1 @@',
     '+x\rdiff --git a/fake.html b/fake.html','--- a/fake.html','+++ b/fake.html',

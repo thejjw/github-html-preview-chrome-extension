@@ -16,7 +16,7 @@ function queue(operation) {
   return result;
 }
 // SESSION and navigation callbacks queue behind this operation until the tab is bound.
-async function openPreview(value, origin, before, files = [], revision = '', base = '') {
+async function openPreview(value, origin, before, files = [], revision = '', base = '', headRepo = '') {
   const page = core.parseBlobUrl(value);
   if (!page || !origin) throw Error('unavailable');
   const { reuse } = await chrome.storage.local.get('reuse');
@@ -50,6 +50,7 @@ async function openPreview(value, origin, before, files = [], revision = '', bas
     await session.set({ [name]: { id, windowId: tab.windowId, origin: origin.id, source: page.sourceUrl,
       before: context ? '' : core.parseBlobUrl(before)?.sourceUrl || '', context, files: queue, pr: pr || '',
       base: core.SHA.test(base) ? base : '',
+      headRepo: /^[\w.-]+\/[\w.-]+$/.test(headRepo) ? headRepo : '',
       revision: pr && /\/pull\/\d+\/(?:files|changes)$/.test(new URL(origin.url).pathname) &&
         core.SHA.test(revision) ? revision : '' } });
     if (!fresh) await chrome.tabs.update(tab.id, { url, active: true });
@@ -64,7 +65,7 @@ async function openPreview(value, origin, before, files = [], revision = '', bas
 /** Only a bound extension preview may access its session metadata or Raw rules. */
 async function handle(message, sender) {
   if (message.type === 'OPEN' && sender.frameId === 0 && sender.url?.startsWith('https://github.com/')) {
-    return openPreview(message.url, sender.tab, message.before, message.files, message.revision, message.base);
+    return openPreview(message.url, sender.tab, message.before, message.files, message.revision, message.base, message.headRepo);
   }
   const tabId = GitHubRawMimeRules.previewTabId(sender, previewUrl);
   if (tabId === null || sender.frameId !== 0) throw Error('expired');
@@ -72,11 +73,11 @@ async function handle(message, sender) {
   if (!record || sender.url !== previewUrl + '?id=' + record.id) throw Error('expired');
   if (message.type === 'SESSION') {
     await rules.setEnabled(tabId, false);
-    if (record.dirty) await session.set({ [name]: { ...record, dirty: false } });
+    if (record.dirty) await protectDraft(tabId, record, false);
     return record;
   }
   if (message.type === 'DRAFT') {
-    await session.set({ [name]: { ...record, dirty: Boolean(message.dirty) } });
+    await protectDraft(tabId, record, Boolean(message.dirty));
     return;
   }
   if (message.type === 'SAVE') {
@@ -88,6 +89,19 @@ async function handle(message, sender) {
   } else if (message.type === 'RULES') {
     if (message.enabled && !await chrome.permissions.contains({ origins: [GitHubRawMimeRules.RAW_ORIGIN] })) throw Error('permission');
     await rules.setEnabled(tabId, Boolean(message.enabled));
+  }
+}
+
+// Only undo a discard preference this preview actually changed.
+async function protectDraft(id, record, dirty) {
+  if (dirty === !!record.dirty) return;
+  const restoreDiscard = dirty && (await chrome.tabs.get(id)).autoDiscardable === true;
+  if (restoreDiscard || record.restoreDiscard) await chrome.tabs.update(id, { autoDiscardable: !dirty });
+  try {
+    await session.set({ [key(id)]: { ...record, dirty, restoreDiscard } });
+  } catch (error) {
+    if (restoreDiscard || record.restoreDiscard) await chrome.tabs.update(id, { autoDiscardable: dirty });
+    throw error;
   }
 }
 
@@ -103,6 +117,7 @@ async function cleanup(id, closed) {
   const tab = !closed && await chrome.tabs.get(id).catch(() => null);
   const expected = previewUrl + '?id=' + record.id;
   if (!tab || (tab.pendingUrl || tab.url) !== expected) {
+    if (tab && record.restoreDiscard) await chrome.tabs.update(id, { autoDiscardable: true }).catch(() => {});
     await session.remove(name);
     await rules.setEnabled(id, false);
   }

@@ -63,7 +63,7 @@
       const lines = styled.rawLines || blob.rawLines || blob.rawBlob;
       if (!Array.isArray(lines) || !lines.every(line => typeof line === 'string')) throw Error('incomplete');
       const sha = ref.currentOid;
-      return { ...page, path, sha, fork: repo.isFork === true || repo.fork === true, html: validateHtml(lines.join('\n')),
+      return { ...page, path, sha, html: validateHtml(lines.join('\n')),
         pinned: page.base + '/blob/' + sha + '/' + encodePath(path),
         rawRoot: 'https://raw.githubusercontent.com/' + page.owner + '/' + page.repo + '/' + sha + '/' };
     }
@@ -72,7 +72,26 @@
 
   /** Bound actual downloaded bytes, including decoded compressed responses. */
   async function download(url, signal, limit, charge = () => {}) {
-    const response = await fetch(url, { credentials: 'include', cache: 'no-store', referrerPolicy: 'no-referrer', signal });
+    const options = { credentials: 'include', cache: 'no-store', referrerPolicy: 'no-referrer', signal };
+    const response = await fetch(url, options);
+    // Retry only explicit transient responses, before reading a body. Never retry access denials.
+    if ([429, 500, 502, 503, 504].includes(response.status)) {
+      const retry = response.headers.get('Retry-After');
+      const wait = retry === null ? 350 : /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+      await response.body?.cancel();
+      if (!Number.isFinite(wait) || wait > 3000) throw Error('unavailable');
+      await new Promise((resolve, reject) => {
+        signal?.throwIfAborted();
+        const abort = () => { clearTimeout(timer); reject(signal.reason); };
+        const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, Math.max(100, wait));
+        signal?.addEventListener('abort', abort, { once: true });
+      });
+      return readResponse(await fetch(url, options), limit, charge);
+    }
+    return readResponse(response, limit, charge);
+  }
+
+  async function readResponse(response, limit, charge) {
     if (!response.ok || !response.body) throw Error([401,403].includes(response.status) ? 'access' : 'unavailable');
     const reader = response.body.getReader(), chunks = [];
     let size = 0;
@@ -137,7 +156,8 @@
     const head = diff.endOid || pr.headRefOid || pr.headSha;
     const base = diff.startOid || pr.mergeBaseOid || pr.mergeBaseSha;
     if (!SHA.test(head)) return null;
-    return { head, base: SHA.test(base) ? base : '', files: diff.diffEntries || diff.entries || data.fileTree?.items || pr.files?.nodes };
+    const headRepo = head === (pr.headRefOid || pr.headSha) ? pr.headRepository?.nameWithOwner : '';
+    return { head, headRepo, base: SHA.test(base) ? base : '', files: diff.diffEntries || diff.entries || data.fileTree?.items || pr.files?.nodes };
   }
 
   /** The first slash separates a pinned object ID from its complete path. */

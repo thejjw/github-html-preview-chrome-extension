@@ -13,13 +13,17 @@
   }
   const payloads = new WeakMap();
   function metadata() {
-    const entries = new Map(), range = {}, toc = document.querySelector('details-menu[src*="/show_toc?"]');
-    if (toc) {
-      const url = new URL(toc.getAttribute('src'), location.origin);
+    const entries = new Map(), range = {}, owners = new Set();
+    for (const toc of document.querySelectorAll('details-menu[src*="/show_toc?"]')) {
+      let url;
+      try { url = new URL(toc.getAttribute('src'), location.origin); } catch { continue; }
       const pr = location.pathname.match(/^\/[^/]+\/[^/]+\/pull\/\d+/)?.[0];
       if (url.origin === location.origin && (!pr || url.pathname.toLowerCase() === pr.toLowerCase() + '/show_toc')) {
-        range.base = url.searchParams.get('sha1');
-        range.head = url.searchParams.get('sha2');
+        const base = url.searchParams.get('sha1'), head = url.searchParams.get('sha2');
+        if (!core.SHA.test(head)) continue;
+        if (range.head && (range.head !== head || range.base !== base)) return { entries, head: '', base: '' };
+        range.base = base;
+        range.head = head;
       }
     }
     // GitHub replaces the embedded payload during soft navigation. Ignore stale PR data.
@@ -37,6 +41,7 @@
         return { entries: new Map(), head: '', base: '' };
       }
       range.head = info.head;
+      if (info.headRepo) owners.add(info.headRepo);
       range.base ||= info.base;
       const { files } = info;
       if (!Array.isArray(files)) continue;
@@ -46,12 +51,13 @@
         if (safe(old)) entries.set(item.path, { old, change: status(item.changeType || item.status) });
       }
     }
-    return { entries, base: core.SHA.test(range.base) ? range.base : '', head: core.SHA.test(range.head) ? range.head : '' };
+    return { entries, headRepo: owners.size === 1 ? [...owners][0] : '',
+      base: core.SHA.test(range.base) ? range.base : '', head: core.SHA.test(range.head) ? range.head : '' };
   }
 
   /** Preserve previously seen rows when GitHub virtualizes the diff; never infer a base from comments. */
   globalThis.discoverDiff = function (previous, attach) {
-    const { entries, base, head } = metadata();
+    const { entries, base, head, headRepo } = metadata();
     const repo = location.origin + '/' + location.pathname.split('/').slice(1, 3).join('/');
     const key = location.pathname + location.search + ':' + head + ':' + base;
     const rows = previous?.key === key ? previous.rows : new Map();
@@ -86,13 +92,15 @@
       const marker = header.querySelector('[data-change-type], [aria-label="Added"], [aria-label="Deleted"], [aria-label="Modified"], [aria-label="Renamed"]');
       let change = info?.change || status(header.dataset.changeType || file.dataset.changeType || marker?.dataset.changeType || marker?.getAttribute('aria-label'));
       if (!change) change = ['deleted','added','modified'].find(type => [header,file].some(n => n.getAttribute('data-file-' + type) === 'true')) || (old !== path ? 'renamed' : '');
-      const item = entry(path, old, change, link?.href);
+      const expected = change === 'deleted' ? base : head;
+      const matches = link && (!expected || core.splitTarget(core.parseBlobUrl(link.href)).revision === expected);
+      const item = entry(path, old, change, matches ? link?.href : '');
       if (!item) continue;
       // A zero-line base could also mean an empty file. Offer Preview without claiming Added.
       const empty = !change && /@@ -0,0 \+1(?:,\d+)? @@/.test(file.querySelector('.blob-code-hunk')?.textContent || '');
       if (empty) item.before = '';
       attach(header.querySelector('.file-info') || header, item.url, item.before);
     }
-    return { rows, key, head, base };
+    return { rows, key, head, base, headRepo };
   };
 })();

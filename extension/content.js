@@ -13,7 +13,7 @@
     if (button) button.disabled = true;
     try {
       const result = await chrome.runtime.sendMessage({ type: 'OPEN', url, before,
-        files: diff ? [...diff.rows.values()] : [], revision: diff?.head, base: diff?.base });
+        files: diff ? [...diff.rows.values()] : [], revision: diff?.head, base: diff?.base, headRepo: diff?.headRepo });
       if (!result?.ok) throw Error();
     } catch {
       const notice = document.createElement('span');
@@ -43,11 +43,45 @@
     else parent.append(button);
   }
 
+  // This entry point does not require an HTML file to be present in the diff.
+  function pagePicker() {
+    const existing = document.querySelector('[data-compare-page]');
+    if (!diff?.base || !diff.head || !/^\/[^/]+\/[^/]+\/pull\/\d+\/(files|changes)$/.test(location.pathname)) {
+      existing?.remove();
+      return;
+    }
+    if (existing?.dataset.comparePage === diff.key) return;
+    existing?.remove();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-sm';
+    button.textContent = t('choosePage');
+    const { key, head, base } = diff;
+    button.dataset.comparePage = key;
+    button.onclick = event => {
+      if (!event.isTrusted || diff?.key !== key || !key.startsWith(location.pathname + location.search + ':')) return;
+      const path = window.prompt(t('pagePath'), 'index.html')?.trim().replace(/^\//, '');
+      if (!path) return;
+      if (path.length > 1024 || !core.HTML.test(path) || /[\\?#\x00-\x1f]/.test(path) || path.split('/').some(s => !s || s === '.' || s === '..')) {
+        window.alert(t('badPage'));
+        return;
+      }
+      const repo = location.origin + '/' + location.pathname.split('/').slice(1, 3).join('/');
+      const at = sha => repo + '/blob/' + sha + '/' + core.encodePath(path);
+      const item = diff.rows.get(path) || { url: at(head), before: at(base) };
+      if (!diff.rows.has(path) && diff.rows.size < 100) diff.rows.set(path, item);
+      open(item.url, item.before, button);
+    };
+    const bar = document.querySelector('.pr-toolbar, [data-testid="diff-toolbar"], main, [role="main"]');
+    (bar || document.body).prepend(button);
+  }
+
   function reconcile() {
     scheduled = false;
     if (previous !== location.pathname) {
       previous = location.pathname;
       document.querySelectorAll('[' + marker + ']').forEach(el => el.remove());
+      document.querySelector('[data-compare-page]')?.remove();
       shared = '';
     }
     const previousDiff = diff;
@@ -65,6 +99,7 @@
     }
     if (/\/(pull\/\d+|commit\/|compare\/)/.test(location.pathname)) {
       diff = discoverDiff(previousDiff, attach);
+      pagePicker();
     } else {
       for (const cell of document.querySelectorAll('td.react-directory-row-name-cell-large-screen, td.react-directory-row-name-cell-small-screen, td.content')) {
         const link = cell.querySelector('a[href*="/blob/"]');

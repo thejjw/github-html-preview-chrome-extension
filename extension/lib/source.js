@@ -68,7 +68,7 @@
     if (!core.SHA.test(source.sha) || !page.target.endsWith('/' + source.path) ||
         (review.pinned(page) && page.target !== source.sha + '/' + source.path)) throw Error('incomplete');
     const { sha, path } = source;
-    return { ...page, sha, path, fork: source.fork === true, html: core.validateHtml(source.html),
+    return { ...page, sha, path, html: core.validateHtml(source.html),
       pinned: page.base + '/blob/' + sha + '/' + core.encodePath(path),
       rawRoot: 'https://raw.githubusercontent.com/' + page.owner + '/' + page.repo + '/' + sha + '/' };
   }
