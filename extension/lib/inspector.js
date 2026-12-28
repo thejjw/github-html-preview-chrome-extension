@@ -80,7 +80,8 @@
         if (view.mode === 'active') target.append(node('small', t('detailsHint')));
         if (!files.length) target.append(node('p', t('none')));
         for (const { name, state, size } of files) {
-          const row = node('p', name + ' · ' + (state === 'loaded' ? size + ' B' : t(state)));
+          const detail = state === 'loaded' ? size + ' B' : t(state === 'timeout' ? 'assetTimeout' : state);
+          const row = node('p', name + ' · ' + detail);
           target.append(row);
         }
         if (view.count) target.append(node('small', t('resourceHint')));

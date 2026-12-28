@@ -356,6 +356,9 @@
   "missing": {
     "message": "Missing or inaccessible"
   },
+  "assetTimeout": {
+    "message": "Download timed out"
+  },
   "assetLarge": {
     "message": "File too large"
   },
