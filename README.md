@@ -1,84 +1,52 @@
 # GitHub Local HTML Preview
 
-Preview GitHub HTML locally, including private repositories you can already access, without tokens, GitHub App authorization, or third-party preview services.
+Review HTML, HTM and XHTML from GitHub in a separate Chrome tab. Preview files from repositories you can already read without a personal access token, OAuth application or third-party preview service. Every newly opened file starts with scripts and external assets off.
 
-The dependency-free Chrome extension adds a **Preview** button beside GitHub's **Raw** control on `.html` and `.htm` blob pages. It reads source already delivered to the authenticated GitHub page, opens a local full-tab preview, and keeps repository HTML outside the extension's privileged DOM.
+## Install
 
-## Features
+Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/dbabdphgaamgcibbfjaldmhnikccjnih) or open chrome://extensions in Chrome 112+, enable Developer mode and choose **Load unpacked** on the extension folder. Reload GitHub tabs after installing or updating. The Store version may differ from this branch.
 
-- **Private repository support:** Reuses the GitHub access you already have without OAuth, personal access tokens, or GitHub App authorization.
-- **Local processing:** Never sends source to an extension developer, proxy, or hosted preview service.
-- **Safe by default:** Renders inline CSS and data assets while scripts and external resources remain blocked.
-- **Explicit active-content mode:** Loads scripts and HTTPS styles, images, fonts, and media only after you enable **Allow active content** for that preview. Path-relative assets resolve against the file's GitHub repository directory, and Chrome asks separately before allowing public GitHub Raw CSS and JavaScript.
-- **GitHub navigation support:** Integrates the button to default GitHub interface.
-- **No build step:** Uses plain Manifest V3 HTML, CSS, and JavaScript with no runtime dependencies.
+## Open a preview
 
-## Installation
+- Click **Preview HTML** beside Raw or in a supported directory listing. In a pull request or commit, look for Preview or Compare in the changed file header. GitHub layouts vary; if the control is missing, right-click the **View file** link instead.
+- Right-click a GitHub HTML link, click the extension icon on a file, or assign **Preview HTML** a shortcut in chrome://extensions/shortcuts. An exclamation mark means the current address is unsupported.
+- For a GitHub Gist, use the toolbar icon or page context menu, then allow Gist access. Select a file if the Gist has several HTML files. Repository assets are unavailable on Gists.
+- The filename opens the pinned source on GitHub. **Copy permalink** copies its exact GitHub URL. **Copy preview link** adds #htmlpreview to that URL for teammates who have this extension and repository access. It does not share the source or enable scripts.
 
-1. Download or clone this repository.
-2. Open `chrome://extensions` in Chrome 112 or later.
-3. Enable **Developer mode** (top right).
-4. Click **Load unpacked** and select the `extension` folder.
+## Review a revision
 
-**Alternatively, install from the [Chrome Web Store](https://chromewebstore.google.com/detail/dbabdphgaamgcibbfjaldmhnikccjnih)**  
-_(Note: The Chrome Web Store version may not always have the latest updates.)_
+- **Reload revision** or browser refresh retrieves the same commit. **Get latest** follows the original branch URL. A commit URL stays pinned. Source retrieval needs GitHub access, including when reloading.
+- **Compare** accepts a branch, tag, full SHA or another GitHub HTML file URL. The earlier file appears first. On supported PR pages, the extension reads the diff range supplied by GitHub, not today's base branch. For renamed files or forks use a complete URL if the earlier side cannot be found. Each side uses its own pinned assets. Scroll synchronization is optional and available only with active content; it never turns on scripts itself.
+- Choose a width, enter a custom width or drag the right edge. This changes layout width, not device or touch emulation. Use the overflow menu for fullscreen and optional tab reuse within one window.
+- Use **Linked pages** to follow relative HTML links at the same revision, and **Back** to return. External HTTPS links are listed separately and require an explicit click to open in a new tab. Anchors within a document stay in the preview. Other links are deactivated in the document and may look different from the original.
 
-## Usage
+## Rendering modes
 
-1. Open a `.html` or `.htm` file on a GitHub blob page.
-2. Click **Preview** beside GitHub's **Raw** control.
-3. Optionally enable **Allow active content** to recreate the isolated preview with scripts and HTTPS assets enabled, including path-relative assets from the file's GitHub raw directory.
+| Mode | Behavior |
+| --- | --- |
+| Local only | Default. Inline CSS, SVG fragments and embedded images/fonts; no repository scripts or external asset requests. Retrieving the source itself can contact GitHub. |
+| Repository assets | Explicitly loads static files, including accessible private assets, from the same repository and commit. No scripts. Chrome asks for Raw access. |
+| Active content | Runs inline and referenced scripts in an isolated frame. Allows HTTPS resources and outbound communication. Only use this for code you trust: scripts can transmit the document. Private static files are not carried into this mode. |
 
-## Privacy and security
+Repository paths starting with / are relative to the repository root. Relative paths in nested stylesheets resolve from the stylesheet. Linked stylesheets, CSS imports, image sets and fonts have size and recursion limits. In active mode public Raw stylesheet and script responses can receive tab-scoped MIME corrections after separate approval. Declining may leave those resources unavailable. Failed resources are reported where detectable; browsers do not expose every CSS or media failure. Retry is manual.
 
-- No OAuth, personal access token, GitHub App, proxy, or hosted preview service is used.
-- Private repositories work only when you can already open the blob page in the current GitHub session. Organization SSO, IP restrictions, and browser extension policies still apply.
-- Source is processed locally, held briefly in memory-backed `chrome.storage.session`, consumed once, and never persisted, synchronized, or sent to the extension developer.
-- Scripts are off for every new preview. Inline CSS and `data:`/`blob:` images and fonts work; external scripts, styles, images, frames, media, forms, refreshes, popups, requests, and non-fragment links are blocked.
-- **Allow active content** explicitly recreates the opaque-origin preview with inline and referenced external scripts plus HTTPS styles, images, fonts, and media enabled. Path-relative references such as `./style.css` and `../images/logo.png` resolve against the file's `raw.githubusercontent.com` directory. When you grant the optional GitHub Raw permission, the extension corrects CSS and JavaScript response types only for opted-in preview tabs so Chrome can load public raw files without weakening `nosniff`. Active content cannot access GitHub cookies, the GitHub DOM, extension APIs, the preview toolbar, the parent frame, or popups/top-level navigation. It may contact third parties, make outbound requests, or navigate its own isolated frame.
-- Detectable script, stylesheet, image, and media failures are collected in a preview warning. Browsers do not expose the HTTP status of failed subresources, so missing, inaccessible, blocked, or otherwise incompatible resources share a neutral failure message. Retry is manual and does not stagger or automatically repeat requests.
+See [Permissions](PERMISSIONS.md) and [Privacy](PRIVACY).
 
-The extension requests `storage`, install-time access to `https://github.com/*`, and the warning-free `declarativeNetRequestWithHostAccess` capability. Access to `https://raw.githubusercontent.com/*` is optional and requested only when you enable active content. It does not request `identity`, `cookies`, `tabs`, `<all_urls>`, or broad network-blocking access.
+## Limits
 
-After updating the files, select **Reload** on the extension card and refresh GitHub. To package an internal ZIP from PowerShell:
+GitHub's embedded JSON and layout are not public APIs. The extension checks repository, path and revision together and rejects missing, truncated, binary, LFS pointer and oversized source rather than rendering visible line fragments. HTML is limited to 5 MiB. Static loading is limited per pane to 48 files, 4 MiB per asset, 512 KiB per stylesheet, 12 MiB total downloads and six import levels. External SVG sprite references, EOT fonts, LFS redirects, build pipelines, server-side rendering, arbitrary authenticated script requests and GitHub Enterprise hosts are not supported. Sign-in, SSO, organization restrictions or cookie policies can prevent fetching private files. Reloading the signed-in GitHub page may restore source access but cannot override browser policies for private assets.
 
-```powershell
-Compress-Archive -Path .\extension\* -DestinationPath .\github-local-html-preview.zip -Force
-```
+## Development
 
-## Permissions
+Plain Manifest V3, no runtime dependencies or build step. On Windows with Node 24+:
 
-- `storage`: Holds a preview briefly in memory-backed session storage while its tab opens.
-- `https://github.com/*`: Adds the page button and reads or re-fetches the current GitHub blob page with the existing same-origin session.
-- `declarativeNetRequestWithHostAccess`: Lets the extension correct response types on hosts you separately approve without reading response bodies or showing an install-time network warning.
-- Optional `https://raw.githubusercontent.com/*`: Allows tab-scoped response-type correction for public GitHub Raw stylesheets and scripts after you enable active content.
-
-See [PERMISSIONS.md](PERMISSIONS.md) for the complete explanation.
-
-## Verify
-
-The tests require a currently supported Node.js release and no installed packages:
-
-```powershell
+~~~powershell
+npm ci
+npm run browser:install
 npm test
-Get-Content .\extension\manifest.json | ConvertFrom-Json | Out-Null
-```
+~~~
 
-For manual validation, test one public and one organization-private repository. Confirm there is no OAuth/PAT prompt or third-party preview service, a preview URL works only once, scripts do not run by default, the toggle permits inline scripts, the optional GitHub Raw prompt appears only from an active-content gesture, public relative CSS and JavaScript load after approval, and truncated/binary/oversized source produces a clear error.
-
-## V1 limitations and future design
-
-V1 targets `github.com`. Path-relative scripts, styles, images, fonts, and media load from GitHub Raw URLs only after explicit opt-in. Public raw CSS and JavaScript receive tab-scoped response-type correction after optional permission approval. Root-relative paths, `srcset`, private raw resources, missing files, third-party server restrictions, and multi-page navigation remain unsupported. Failures inside CSS, such as background images and nested imports, may not emit a browser error event and therefore may not appear in the warning.
-
-Future work:
-
-- Authenticated same-origin asset retrieval with strict size/type limits.
-- URL rewriting to short-lived local blob URLs and prompt revocation.
-- Recursive CSS `url()` and `@import` parsing with cycle limits.
-- Multi-page navigation inside the isolated preview.
-- Configurable, policy-controlled GitHub Enterprise hosts.
-
-GitHub's embedded React JSON and DOM selectors are undocumented. Extraction is centralized in `extension/lib/core.js` and deliberately fails rather than silently rendering partial source when a supported complete representation is unavailable.
+The pretest step packages github-local-html-preview.zip. The Chromium suite extracts that ZIP into a disposable profile and uses controlled GitHub responses. A separate copy grants the optional hosts up front for the asset and Gist tests; it does not test Chrome's native permission prompt. The manual **Verify preview** workflow uploads the original ZIP. For a release also check a real public PR, a private repository with the relevant SSO and cookie policy, a Gist, and approval, denial and revocation of optional host access.
 
 ## License
 

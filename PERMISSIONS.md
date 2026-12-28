@@ -1,12 +1,11 @@
 # Permissions
 
-GitHub Local HTML Preview requests only the access required for its core function:
+- **storage**: Memory-backed session storage associates an open preview tab with its source URLs, revisions and tab/window identifiers. Local storage remembers only the tab reuse preference. Neither stores document contents.
+- **https://github.com/**: Adds preview controls and reads selected GitHub file pages using your existing access. Also retrieves static files in Repository assets mode.
+- **contextMenus**: Adds right-click actions for file links and Gist pages.
+- **activeTab**: Lets the toolbar action and assigned shortcut identify the page you invoked them on, including Gists without permanent site access.
+- **declarativeNetRequestWithHostAccess**: Corrects the response Content-Type for GitHub Raw stylesheets and scripts only in opted-in active preview tabs. It does not remove nosniff, add credentials or change response bodies. Rules are cleared on mode exit, reload, navigation away, permission removal or tab closure.
+- **Optional https://raw.githubusercontent.com/**: Allows retrieval of revision-pinned static assets in Repository assets mode and MIME correction for public Raw stylesheets and scripts in Active content mode.
+- **Optional https://gist.github.com/ and https://gist.githubusercontent.com/**: Read a selected Gist and its HTML files after approval.
 
-- `storage`: Holds one preview payload briefly in memory-backed `chrome.storage.session` while the new preview tab opens. The payload is removed after one read and is never synchronized.
-- `https://github.com/*`: Adds the Preview button to GitHub blob pages and, when necessary, re-fetches the current page using the user's existing same-origin GitHub session.
-- `declarativeNetRequestWithHostAccess`: Allows response-header rules only on hosts the user has separately approved. Unlike the broader `declarativeNetRequest` permission, it does not add an install-time network warning.
-- Optional `https://raw.githubusercontent.com/*`: Requested from the **Allow active content** checkbox or **Retry assets** button. While active, two session rules correct `Content-Type` for GitHub Raw stylesheet and script requests only in opted-in preview tabs. The rules do not read response bodies, remove `X-Content-Type-Options`, add credentials, or affect other tabs. They are removed when active content is disabled or the preview tab closes.
-
-The optional raw-host permission remains granted after approval so Chrome does not need to prompt for every preview, but no MIME rule is active until the user enables active content. Declining it leaves other permitted HTTPS assets enabled and public GitHub Raw CSS or JavaScript may fail.
-
-The extension does not request `identity`, `cookies`, `tabs`, `<all_urls>`, or broad network-blocking permissions. It neither grants nor bypasses repository access, and private raw resources remain unsupported.
+Chrome may retain optional site permissions until you revoke them. Permission alone does not enable active content. No cookies, identity, unrestricted tabs or all-sites permission is requested.
