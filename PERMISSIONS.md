@@ -1,6 +1,6 @@
 # Permissions
 
-- **storage**: Memory-backed session storage associates an open preview tab with its source URLs, revisions and tab/window identifiers. Local storage remembers only the tab reuse preference. Neither stores document contents.
+- **storage**: Memory-backed session storage associates an open preview with source URLs, revisions, discovered diff files, shared display hints and tab/window identifiers. Local storage remembers tab reuse, presentation settings and named sizes. Neither stores document contents or script consent.
 - **https://github.com/**: Adds preview controls and reads selected GitHub file pages using your existing access. Also retrieves static files in Repository assets mode.
 - **contextMenus**: Adds right-click actions for file links and Gist pages.
 - **activeTab**: Lets the toolbar action and assigned shortcut identify the page you invoked them on, including Gists without permanent site access.

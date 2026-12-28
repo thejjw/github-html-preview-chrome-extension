@@ -1,6 +1,10 @@
 GitHub Local HTML Preview processes selected GitHub files locally. The extension developer does not receive, sell, retain or use browsing data for advertising or profiling. No hosted renderer, analytics service, personal access token or separate account is required.
 
-Opening a preview (including a GitHub URL marked #htmlpreview), reloading, following a linked page or comparing files may retrieve source from GitHub using your current access. Chrome session storage holds source and comparison URLs, revision information and tab identifiers for open previews. The extension does not save HTML or downloaded assets in extension storage or sync them. Tab reuse is a local preference. Copying a link shares the GitHub path and revision, not access rights.
+Opening a preview (including a GitHub URL marked #htmlpreview), reloading, following a linked page or comparing files may retrieve source from GitHub using your current access. Chrome session storage holds source, comparison and pull request URLs, revision information, a bounded list of files found on the diff page, shared presentation hints and tab identifiers for open previews. Local storage remembers presentation preferences, named viewport sizes and tab reuse. The extension does not save HTML, downloaded assets, review notes or script consent in extension storage or sync them.
+
+The preview remembers the original pull request head in session storage. Checking for a changed revision contacts GitHub only when you request it.
+
+Copying a preview link can disclose repository paths, revisions, layout, dimensions and a section identifier. The second URL on a shared link requires a click to load. A copied Markdown review includes links, display details and any notes you typed. These actions write to the clipboard; they do not publish a review or share access rights.
 
 Local only blocks external document resources. Repository assets explicitly requests selected static resources from GitHub and GitHub Raw at the same revision. Gist access is optional and contacts GitHub Gist and its raw file host. These requests are subject to GitHub's access and privacy policies.
 

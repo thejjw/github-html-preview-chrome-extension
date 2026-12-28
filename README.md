@@ -11,14 +11,25 @@ Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/dba
 - Click **Preview HTML** beside Raw or in a supported directory listing. In a pull request or commit, look for Preview or Compare in the changed file header. GitHub layouts vary; if the control is missing, right-click the **View file** link instead.
 - Right-click a GitHub HTML link, click the extension icon on a file, or assign **Preview HTML** a shortcut in chrome://extensions/shortcuts. An exclamation mark means the current address is unsupported.
 - For a GitHub Gist, use the toolbar icon or page context menu, then allow Gist access. Select a file if the Gist has several HTML files. Repository assets are unavailable on Gists.
-- The filename opens the pinned source on GitHub. **Copy permalink** copies its exact GitHub URL. **Copy preview link** adds #htmlpreview to that URL for teammates who have this extension and repository access. It does not share the source or enable scripts.
+- The filename opens the pinned source on GitHub. **Copy permalink** copies its exact GitHub URL. **Copy preview link** includes a revision, viewport, comparison layout, and where applicable a second GitHub URL and selected section ID. Recipients need this extension and their own repository access. The second file requires a click. Shared links never enable scripts or repository assets. Use permalinks for Gists.
 
 ## Review a revision
 
 - **Reload revision** or browser refresh retrieves the same commit. **Get latest** follows the original branch URL. A commit URL stays pinned. Source retrieval needs GitHub access, including when reloading.
 - **Compare** accepts a branch, tag, full SHA or another GitHub HTML file URL. The earlier file appears first. On supported PR pages, the extension reads the diff range supplied by GitHub, not today's base branch. For renamed files or forks use a complete URL if the earlier side cannot be found. Each side uses its own pinned assets. Scroll synchronization is optional and available only with active content; it never turns on scripts itself.
-- Choose a width, enter a custom width or drag the right edge. This changes layout width, not device or touch emulation. Use the overflow menu for fullscreen and optional tab reuse within one window.
+- A failed refresh leaves the last working view in place. **Retry** repeats the failed request. A missing earlier version can be retried after a refresh. **Get latest** reports the revision change and is hidden for pinned commits.
+- On a supported PR, **Check for newer revision** compares the original PR head with GitHub's current one without switching your preview. This detects changes to the head, not the base branch. Reopen the PR to review a changed head. Previous and next step through up to 100 supported files found on the opened diff page, not necessarily the entire PR.
+- Set a width and height, drag the right edge, rotate the viewport or choose **Fit**. Zoom changes display scale, not device capabilities. **Two widths** shows the same file twice. The second view starts in Local only unless the first is using Repository assets with permission still granted.
+- Compare revisions side by side, flip between them or adjust the overlay without reloading either page. Only the foreground document accepts input in stacked views. Oversized viewports scroll together when stacked. Inside static documents, scroll each independently or jump to paired headings.
 - Use **Linked pages** to follow relative HTML links at the same revision, and **Back** to return. External HTTPS links are listed separately and require an explicit click to open in a new tab. Anchors within a document stay in the preview. Other links are deactivated in the document and may look different from the original.
+
+## Review tools
+
+- **Outline** searches the first 200 eligible headings. In static modes a jump targets matching author IDs first, then equal titles at the same level in order. One-sided headings move only that side. The # button copies a source link for an existing ID. Hidden sections, CSS targeting and sticky headers can affect the result.
+- **Document changes** compares headings and referenced images, stylesheets, scripts and origins, not pixels or dynamically generated content. Lists are bounded to 500 references per type and 64 origins. **Resources** shows each pane's known loads, limits and failures. Active documents can supply inaccurate reports.
+- **Review summary** copies Markdown with measured viewport sizes, rendering modes, failure counts, pinned links and optional notes. It never posts to GitHub. Notes are not saved.
+- Use **Preferences** for English or Korean, toolbar theme, default dimensions, zoom, comparison layout, warnings, outline, tab reuse and up to 12 named sizes. Save the form to apply defaults to newly opened previews.
+- From the toolbar use Alt+O for Outline, Alt+R for Resources, Alt+M for Markdown, Alt+B to switch stacked revisions, and Alt+Left/Right for files. Browser shortcuts may take precedence. Escape closes the current menu or inspector.
 
 ## Rendering modes
 
@@ -29,6 +40,8 @@ Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/dba
 | Active content | Runs inline and referenced scripts in an isolated frame. Allows HTTPS resources and outbound communication. Only use this for code you trust: scripts can transmit the document. Private static files are not carried into this mode. |
 
 Repository paths starting with / are relative to the repository root. Relative paths in nested stylesheets resolve from the stylesheet. Linked stylesheets, CSS imports, image sets and fonts have size and recursion limits. In active mode public Raw stylesheet and script responses can receive tab-scoped MIME corrections after separate approval. Declining may leave those resources unavailable. Failed resources are reported where detectable; browsers do not expose every CSS or media failure. Retry is manual.
+
+Each pane has its own mode. Active content always requires confirmation; listed origins come from the original markup and do not bound what scripts can contact. A new file or revision starts in Local only. **Reload revision** can reuse Repository assets for that exact file and SHA in this tab; browser refresh clears that choice. Loading uses up to four concurrent downloads per tab, prioritizes stylesheets and prefers WOFF2 when available. Cancel stops pending work and keeps the previous view.
 
 See [Permissions](PERMISSIONS.md) and [Privacy](PRIVACY).
 
