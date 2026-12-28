@@ -56,6 +56,7 @@
       target.replaceChildren();
       if (panes.length < 2 || dual) { target.textContent = t('compareHint'); return; }
       const [left, right] = panes.map(v => v.metadata);
+      compareDocuments(target, panes, pairs, jump, changes);
       const added = pairs.filter(pair => !pair.before).map(pair => pair.after.text);
       const removed = pairs.filter(pair => !pair.after).map(pair => pair.before.text);
       for (const key of ['headings','images','styles','scripts','origins']) {
@@ -125,7 +126,18 @@
           if (original && original !== name) row.prepend(node('small', original + ' →'));
           target.append(row);
         }
-        if (view.count) target.append(node('small', t('resourceHint')));
+        if (view.count) {
+          target.append(node('small', t('resourceHint')));
+          const states = new Set(files.map(f => f.state));
+          if (states.has('budget') || states.has('assetLarge')) target.append(node('p', t('limitsHint')));
+          if (view.mode === 'repo' && (states.has('missing') || states.has('access'))) {
+            const source = node('a', t('verifyAccess'));
+            source.href = view.file.pinned;
+            source.target = '_blank';
+            source.rel = 'noopener noreferrer';
+            target.append(source);
+          }
+        }
       }
     }
     function markdown() {

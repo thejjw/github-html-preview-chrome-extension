@@ -92,9 +92,29 @@ header{gap:8px}
 #breakpoints button{margin:2px}
 #breakpoints h2{font-size:14px}
 #assets small{display:block}
-.compact header,.compact nav,.compact .bar,.compact .band{padding:3px 6px;gap:4px}
-.compact button,.compact select,.compact summary,.compact input[type=number]{padding:3px 6px;min-height:25px}
-.folded #navigation,.folded #sizing,.folded #bands:not(:has(strong:not([hidden]))){display:none}
+#advanced{flex-wrap:nowrap;max-width:none}
+#advanced>*{flex:none}
+#commands{font:12px ui-monospace,monospace}
+#palette{width:min(480px,94vw);padding:16px}
+#palette .group{justify-content:space-between;font-weight:600}
+#searchCommands{width:100%;margin-block:12px;cursor:text}
+#commandResults{max-height:50vh;overflow:auto;display:grid}
+#commandResults button{text-align:left;border:0;background:Canvas;padding:8px 10px}
+#commandResults button:is(:hover,:focus-visible){background:var(--base);color:var(--accent)}
+#guidance{display:flex;overflow:auto;flex:none;gap:16px;padding:5px 12px;font-size:13px;align-items:center;background:Canvas;border-bottom:1px solid var(--edge)}
+#guidance span{flex:none}
+#guidance button,#changes div button{background:transparent;color:var(--accent);border:0;min-height:24px;padding:2px 4px;text-decoration:underline}
+#changes>button{display:block;margin-block:12px 4px;font-weight:600}
+#changes div{padding:6px 8px;white-space:pre-wrap;overflow-wrap:anywhere;border-inline-start:3px solid var(--accent)}
+#changes .removed{border-color:#cf5555;background:color-mix(in srgb,#cf5555 10%,Canvas)}
+#changes .inserted{border-color:#27945b;background:color-mix(in srgb,#27945b 10%,Canvas)}
+#changes div button{display:block}
+#priorReview{overflow-wrap:anywhere;color:var(--ink)}
+header,nav,.bar,.band{padding:5px 10px}
+@media(min-width:980px){body:not(:has(#advanced:not([hidden]),#layout:not([hidden]),#siteStatus:not([hidden]),#custom:not([hidden]))) header{padding-right:238px}
+  #sizing:not(:has(#advanced:not([hidden]),#layout:not([hidden]),#siteStatus:not([hidden]),#custom:not([hidden]))){position:absolute;right:0;top:0;width:234px;border:0;justify-content:end}
+  #sizing #width{max-width:112px}}
+@media(max-width:740px){#guidance span{max-width:90vw}header>.group{flex-wrap:wrap;overflow:visible}#advanced{max-width:none}}
 .grip:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #stage{min-height:180px}
 @media(max-width:740px){#identity{flex-basis:100%}header>.group{flex-wrap:nowrap;overflow-x:auto}header>.group>*{flex:none}.band{gap:3px}.band select{max-width:38%}.band a{max-width:26%}#workspace{min-height:230px}body{overflow:auto}.menu{top:70px}}

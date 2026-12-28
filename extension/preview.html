@@ -6,7 +6,7 @@
   <div id="identity"><span id="crumbs" hidden></span><a id="source" target="_blank" rel="noopener noreferrer" data-text="source"></a><code id="sha"></code></div>
   <div class="group">
     <button id="stopAll" class="warn" data-text="stopAll" hidden></button>
-    <button id="collapse" data-label="collapse" aria-expanded="true">−</button>
+    <button id="commands" data-label="commands" aria-haspopup="dialog" aria-keyshortcuts="Alt+K" disabled>Alt K</button>
     <button id="latest" data-text="latest" hidden></button>
     <button id="compare" data-text="compare" disabled></button>
     <button id="dismiss" data-text="closeCompare" hidden></button>
@@ -19,7 +19,6 @@
       <button id="copySha" data-text="copySha" disabled></button><button id="copyPath" data-text="copyPath" disabled></button>
       <a id="previousSource" target="_blank" rel="noopener noreferrer" data-text="previousSource" hidden></a>
       <button id="site" data-text="site" disabled></button><button id="clearReview" data-text="clearReview" disabled></button>
-      <label><input type="checkbox" id="compact"> <span data-text="compact"></span></label>
       <button id="options" data-text="preferences"></button><button id="keys" data-text="shortcuts"></button>
     </div></details>
   </div>
@@ -40,17 +39,21 @@
 <div class="bar" id="sizing" hidden>
   <select id="width" data-label="width"><option value="0" data-text="full"></option><option value="390">390 px</option><option value="768">768 px</option><option value="1280">1280 px</option><option value="custom" data-text="custom"></option></select>
   <input id="custom" type="number" min="240" max="3840" data-label="width" value="1024" hidden>
+  <button id="collapse" data-text="responsive" aria-controls="advanced" aria-expanded="false"></button>
+  <div id="advanced" class="group" hidden>
   <span>×</span><input id="height" type="number" min="200" max="3840" data-label="height" placeholder="Auto">
   <button id="rotate" data-label="rotate">↻</button>
   <select id="zoom" data-label="zoom"><option value="0" data-text="fit"></option><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option><option value="125">125%</option><option value="150">150%</option></select>
   <button id="actual" data-label="resetSize">1:1</button>
-  <button id="siteStatus" hidden></button>
   <button id="dual" data-text="dual"></button><input id="second" data-label="additional" type="number" min="240" max="3840" value="1280" hidden>
+  </div>
+  <button id="siteStatus" hidden></button>
   <select id="layout" data-label="layout" hidden><option value="split" data-text="split"></option><option value="flip" data-text="flip"></option><option value="overlay" data-text="overlay"></option></select>
   <button id="swap" data-label="swap" hidden></button><input id="opacity" data-label="opacity" type="range" min="0" max="100" value="50" hidden>
   <label hidden><input id="sync" type="checkbox"> <span data-text="sync"></span></label>
 </div>
 <aside hidden><span id="notice" role="status"></span> <button id="retry" data-text="retry" hidden></button><button id="gist" data-text="gist" hidden></button><button id="stop" data-text="cancel" hidden></button><button id="shared" data-text="shared" hidden></button></aside>
+<div id="guidance" hidden></div>
 <div id="workspace">
   <div id="inspector" hidden>
     <div class="group"><select id="tool" data-label="review"><option value="outline" data-text="outline"></option><option value="changes" data-text="changes"></option><option value="health" data-text="health"></option><option value="breakpoints" data-text="breakpoints"></option><option value="assets" data-text="assets"></option><option value="summary" data-text="summary"></option></select><button id="close" data-label="close">×</button></div>
@@ -59,6 +62,7 @@
     <div id="assets" hidden><input type="search" id="resourceFilter" data-label="filterResources"><label><input type="checkbox" id="errorsOnly"> <span data-text="errorsOnly"></span></label>
       <button id="copyDetails" data-text="copyDetails"></button><div id="resourcesList"></div></div>
     <div id="summary" hidden><label><input id="checked" type="checkbox"> <span data-text="checked"></span></label>
+      <small id="priorReview" hidden></small>
       <select id="drafts" data-label="drafts"></select><button id="carry" hidden></button>
       <label for="notes" data-text="notes"></label><textarea id="notes" rows="5" maxlength="50000"></textarea><pre id="result"></pre>
       <button id="markdown" data-text="markdown"></button><button id="copyAll" data-text="copyAll"></button></div>
@@ -73,6 +77,11 @@
   </div>
 </template>
 <div id="announce" class="sr" role="status"></div>
+<dialog id="palette" aria-labelledby="commandTitle">
+  <div class="group"><label id="commandTitle" for="searchCommands" data-text="commands"></label><button id="closeCommands" data-label="close">×</button></div>
+  <input type="search" id="searchCommands" autocomplete="off" aria-controls="commandResults">
+  <div id="commandResults"></div>
+</dialog>
 <dialog id="paths"><form method="dialog">
   <h2 data-text="site"></h2><p data-text="siteHint"></p>
   <label><span data-text="siteRoot"></span> <select id="root"></select></label>
@@ -87,5 +96,6 @@
 </form></dialog>
 <script src="lib/core.js"></script><script src="lib/preferences.js"></script><script src="lib/review.js"></script>
 <script src="lib/assets.js"></script><script src="lib/source.js"></script><script src="lib/panes.js"></script>
-<script src="lib/viewport.js"></script><script src="lib/inspector.js"></script><script src="lib/drafts.js"></script><script src="preview.js"></script>
+<script src="lib/viewport.js"></script><script src="lib/comparison.js"></script><script src="lib/inspector.js"></script>
+<script src="lib/drafts.js"></script><script src="lib/commands.js"></script><script src="preview.js"></script>
 </body></html>

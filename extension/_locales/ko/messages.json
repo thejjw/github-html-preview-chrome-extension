@@ -573,7 +573,7 @@
     "message": "포크"
   },
   "compact": {
-    "message": "간결한 도구 모음"
+    "message": "처음에 고급 화면 설정 숨기기"
   },
   "collapse": {
     "message": "도구 접기"
@@ -651,6 +651,147 @@
     "message": "검토 메모 한도입니다. 지우기 전에 복사하세요."
   },
   "snapshot": {
-    "message": "메모 편집 시점 기준"
+    "message": "다른 파일은 마지막 편집 시점 기준입니다."
+  },
+  "commands": {
+    "message": "명령 검색"
+  },
+  "responsive": {
+    "message": "화면 크기"
+  },
+  "priorReview": {
+    "message": "이전에 검토한 기준:"
+  },
+  "noComparison": {
+    "message": "비교 없음"
+  },
+  "choosePage": {
+    "message": "페이지 비교"
+  },
+  "pagePath": {
+    "message": "변경되지 않은 페이지를 포함한 저장소 루트 기준 HTML 경로"
+  },
+  "badPage": {
+    "message": "상대 HTML 파일 경로를 입력하세요."
+  },
+  "viewedThrough": {
+    "message": "다음 경로를 통해 보기:"
+  },
+  "fromPr": {
+    "message": "열었던 PR"
+  },
+  "sameRepo": {
+    "message": "PR 헤드 저장소"
+  },
+  "unverifiedOrigin": {
+    "message": "작성자 미확인. 포크에서 가져온 코드일 수 있습니다."
+  },
+  "mixed": {
+    "message": "렌더링 모드가 다릅니다."
+  },
+  "matchLocal": {
+    "message": "양쪽 모두 로컬 전용"
+  },
+  "bothAssets": {
+    "message": "양쪽 저장소 리소스 불러오기"
+  },
+  "localPair": {
+    "message": "외부 파일은 꺼져 있습니다."
+  },
+  "stylesOff": {
+    "message": "저장소 스타일이 꺼져 있습니다."
+  },
+  "emptyStatic": {
+    "message": "정적 텍스트나 미디어를 찾지 못했습니다. 스크립트가 꺼져 있습니다."
+  },
+  "inspectScript": {
+    "message": "스크립트 권한 확인"
+  },
+  "access": {
+    "message": "GitHub 접근 거부"
+  },
+  "limitsHint": {
+    "message": "제한: 48개, 전체 12MiB, 파일당 4MiB, 스타일시트당 512KiB."
+  },
+  "verifyAccess": {
+    "message": "GitHub에서 접근 권한 확인"
+  },
+  "assetBytes": {
+    "message": "불러온 파일 내용"
+  },
+  "byteHint": {
+    "message": "참조 목록은 경로만 비교합니다. 바이트 비교는 양쪽에 저장소 리소스를 불러오세요."
+  },
+  "equalBytes": {
+    "message": "내용 동일"
+  },
+  "differentBytes": {
+    "message": "내용 다름"
+  },
+  "notCompared": {
+    "message": "비교 안 됨"
+  },
+  "incompleteAssets": {
+    "message": "일부 파일을 불러오지 못해 부분 비교합니다."
+  },
+  "sectionChanges": {
+    "message": "섹션 변경 사항"
+  },
+  "ignoreSpace": {
+    "message": "공백 차이 무시"
+  },
+  "intro": {
+    "message": "첫 제목 이전"
+  },
+  "partialText": {
+    "message": "일부 내용이 생략되었습니다."
+  },
+  "block_p": {
+    "message": "문단"
+  },
+  "block_a": {
+    "message": "링크"
+  },
+  "block_img": {
+    "message": "이미지"
+  },
+  "block_tr": {
+    "message": "행"
+  },
+  "reviewAlone": {
+    "message": "이 파일만 검토"
+  },
+  "queryHidden": {
+    "message": "쿼리 숨김"
+  },
+  "staticScope": {
+    "message": "실행 결과가 아닌 원본 블록입니다. 쿼리 값은 숨깁니다."
+  },
+  "block_heading": {
+    "message": "제목"
+  },
+  "block_li": {
+    "message": "목록 항목"
+  },
+  "block_dt": {
+    "message": "용어"
+  },
+  "block_dd": {
+    "message": "정의"
+  },
+  "block_pre": {
+    "message": "서식 지정"
+  },
+  "block_blockquote": {
+    "message": "인용"
+  },
+  "block_figcaption": {
+    "message": "그림 설명"
+  },
+  "block_caption": {
+    "message": "설명"
+  },
+  "block_div": {
+    "message": "텍스트"
   }
 }

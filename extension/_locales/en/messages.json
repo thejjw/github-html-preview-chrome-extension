@@ -573,7 +573,7 @@
     "message": "Fork"
   },
   "compact": {
-    "message": "Compact toolbar"
+    "message": "Hide advanced viewport controls initially"
   },
   "collapse": {
     "message": "Collapse tools"
@@ -651,6 +651,147 @@
     "message": "Review draft limit reached. Copy notes before clearing."
   },
   "snapshot": {
-    "message": "Recorded when the notes were edited"
+    "message": "Other files reflect their last edit."
+  },
+  "commands": {
+    "message": "Search commands"
+  },
+  "responsive": {
+    "message": "Viewport"
+  },
+  "priorReview": {
+    "message": "Previously reviewed against:"
+  },
+  "noComparison": {
+    "message": "No comparison"
+  },
+  "choosePage": {
+    "message": "Compare a page"
+  },
+  "pagePath": {
+    "message": "HTML path from the repository root, including unchanged pages"
+  },
+  "badPage": {
+    "message": "Enter a relative HTML file path."
+  },
+  "viewedThrough": {
+    "message": "Viewed through"
+  },
+  "fromPr": {
+    "message": "Opened from PR"
+  },
+  "sameRepo": {
+    "message": "PR head repository"
+  },
+  "unverifiedOrigin": {
+    "message": "Author not verified. This code may come from a fork."
+  },
+  "mixed": {
+    "message": "Rendering modes differ."
+  },
+  "matchLocal": {
+    "message": "Use Local only for both"
+  },
+  "bothAssets": {
+    "message": "Load repository assets for both"
+  },
+  "localPair": {
+    "message": "External files are off."
+  },
+  "stylesOff": {
+    "message": "Repository styles are off."
+  },
+  "emptyStatic": {
+    "message": "No static text or media detected. Scripts are off."
+  },
+  "inspectScript": {
+    "message": "Review script permissions"
+  },
+  "access": {
+    "message": "GitHub denied access"
+  },
+  "limitsHint": {
+    "message": "Limits: 48 files, 12 MiB total, 4 MiB per file and 512 KiB per stylesheet."
+  },
+  "verifyAccess": {
+    "message": "Check access on GitHub"
+  },
+  "assetBytes": {
+    "message": "Loaded file contents"
+  },
+  "byteHint": {
+    "message": "Reference lists compare paths only. Load repository assets on both sides to compare bytes."
+  },
+  "equalBytes": {
+    "message": "Identical bytes"
+  },
+  "differentBytes": {
+    "message": "Bytes differ"
+  },
+  "notCompared": {
+    "message": "Not compared"
+  },
+  "incompleteAssets": {
+    "message": "Partial comparison: some files could not be loaded."
+  },
+  "sectionChanges": {
+    "message": "Section changes"
+  },
+  "ignoreSpace": {
+    "message": "Ignore whitespace differences"
+  },
+  "intro": {
+    "message": "Before the first heading"
+  },
+  "partialText": {
+    "message": "Some content was truncated."
+  },
+  "block_p": {
+    "message": "Paragraph"
+  },
+  "block_a": {
+    "message": "Link"
+  },
+  "block_img": {
+    "message": "Image"
+  },
+  "block_tr": {
+    "message": "Row"
+  },
+  "reviewAlone": {
+    "message": "Review this file alone"
+  },
+  "queryHidden": {
+    "message": "query hidden"
+  },
+  "staticScope": {
+    "message": "Original source blocks, not live script output. Query values are hidden."
+  },
+  "block_heading": {
+    "message": "Heading"
+  },
+  "block_li": {
+    "message": "List item"
+  },
+  "block_dt": {
+    "message": "Term"
+  },
+  "block_dd": {
+    "message": "Definition"
+  },
+  "block_pre": {
+    "message": "Preformatted"
+  },
+  "block_blockquote": {
+    "message": "Quote"
+  },
+  "block_figcaption": {
+    "message": "Figure caption"
+  },
+  "block_caption": {
+    "message": "Caption"
+  },
+  "block_div": {
+    "message": "Text"
   }
 }

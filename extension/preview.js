@@ -12,6 +12,7 @@
   const trail = [], forward = [], visited = new Map();
   const inspector = createInspector(copy, async (px, second) => {
     if (pending) return;
+    if (second) expand(true);
     if (second && !dual) {
       if (el('dual').disabled) return;
       await el('dual').onclick();
@@ -72,18 +73,19 @@
       return page.base === file.base && page.target === file.sha + '/' + file.path;
     });
     const filter = el('reviewFilter').value;
-    const done = files.filter(item => drafts.checked(item.url)).length;
-    candidates = files.map((item, i) => i).filter(i => filter === 'all' || (filter === 'checked') === drafts.checked(files[i].url));
+    const reviewed = item => drafts.checked(item.url, item.before);
+    const done = files.filter(reviewed).length;
+    candidates = files.map((item, i) => i).filter(i => filter === 'all' || (filter === 'checked') === reviewed(files[i]));
     select('queue', candidates.map(i => {
       const item = files[i];
-      return [i, (i + 1) + '/' + files.length + ' · ' + (drafts.checked(item.url) ? t('checked') + ' · ' : '') +
+      return [i, (i + 1) + '/' + files.length + ' · ' + (reviewed(item) ? t('checked') + ' · ' : '') +
         (drafts.noted(item.url) ? '* ' : '') + (item.change ? t(item.change) + ' · ' : '') + core.splitTarget(core.parseBlobUrl(item.url)).path];
     }));
     el('queue').value = candidates.includes(index) ? index : '';
     el('queue').dataset.index = index;
     el('reviewFilter').options[0].textContent = t('allFiles') + ' · ' + done + '/' + files.length;
     el('reviewFilter').hidden = el('nextPending').hidden = !files.length;
-    el('nextPending').disabled = !files.some((item, i) => i !== index && !drafts.checked(item.url));
+    el('nextPending').disabled = !files.some((item, i) => i !== index && !reviewed(item));
     el('prev').hidden = el('next').hidden = !files.length;
     el('prev').disabled = !candidates.some(i => i < index);
     el('next').disabled = !candidates.some(i => i > index);
@@ -116,12 +118,62 @@
       info.textContent = view.denied ? t('rawDenied') : t('failedCount') + ': ' + view.count;
     }
     if (panes.includes(view) && ['assets', 'summary'].includes(el('tool').value)) inspector.refresh();
+    if (view.mode === 'active' && view.count && !view.reported && panes.includes(view)) {
+      view.reported = true;
+      guidance();
+    }
+  }
+  // Only offer actions justified by the original document or a recorded load result.
+  function guidance() {
+    const bar = el('guidance');
+    bar.replaceChildren();
+    function hint(text, label, run) {
+      const group = document.createElement('span');
+      group.append(text + ' ');
+      const button = document.createElement('button');
+      button.textContent = t(label);
+      button.disabled = Boolean(pending);
+      button.onclick = run;
+      group.append(button);
+      bar.append(group);
+    }
+    const both = before() && panes.every(p => !p.file.gist && p.mode !== 'active') && panes.some(p => p.mode !== 'repo');
+    if (both) hint(panes[0].mode !== panes[1].mode ? t('mixed') : t('localPair'), 'bothAssets', pairAssets);
+    else if (before() && panes[0].mode !== panes[1].mode) hint(t('mixed'), 'matchLocal', () => staticViews(false, null, true));
+    if (prefs.diagnostics) for (const v of panes) {
+      const prefix = panes.length > 1 ? t(v.side) + ': ' : '';
+      if (!both && v.mode === 'local' && !v.file.gist && v.metadata.siteStyles) {
+        hint(prefix + t('stylesOff'), 'repo', () => switchMode(v, 'repo', chrome.permissions.request(raw)));
+      }
+      if (v.mode !== 'active' && v.metadata.emptyScript) hint(prefix + t('emptyStatic'), 'inspectScript', () => consent(v, 'active'));
+      if (v.metadata.health.ignoredBase && !v.file.gist) hint(prefix + t('ignoredBase'), 'site', () => el('site').click());
+      if (v.count || v.denied) hint(prefix + (v.denied ? t('permission') : t('failedCount') + ': ' + v.count), 'assets', () => inspector.open('assets'));
+    }
+    bar.hidden = !bar.childElementCount;
+  }
+  function pairAssets() {
+    if (pending || !before()) return;
+    const names = panes.map(v => review.identity(v.file) + ' / ' + v.file.path + ' @ ' + short(v.file));
+    choose('pair', t('bothAssets'), t('repoHint'), names);
+    form.onsubmit = async () => {
+      const op = begin();
+      try {
+        if (!await chrome.permissions.request(raw)) throw Error('permission');
+        op.signal.throwIfAborted();
+        const next = panes.map(v => v.mode === 'repo' && !v.denied ? v : stage(op, v.file, 'repo', v.side));
+        await Promise.all(next.map(v => v.ready));
+        op.signal.throwIfAborted();
+        commit(next, false, inspector.anchor());
+        finish(op, '');
+      } catch (error) { failed(op, error, pairAssets); }
+    };
   }
   function controls() {
     const file = current();
     for (const id of ['reload','latest','compare','tools','dual','permalink','share','copyPath','copySha','freshLoad','clearReview','site','siteStatus']) el(id).disabled = !file || Boolean(pending);
     el('stopAll').hidden = !panes.some(p => p.mode === 'active') && !pending?.active;
     el('stopAll').disabled = Boolean(pending?.saving);
+    el('commands').disabled = !file || Boolean(pending);
     for (const p of panes) p.band.querySelector('select').disabled = Boolean(pending);
     for (const button of document.querySelectorAll('.again')) button.disabled = Boolean(pending);
     if (!file) return;
@@ -157,10 +209,12 @@
     el('share').disabled ||= file.gist || Boolean(before()?.gist);
     el('compare').textContent = t(before() ? 'closeCompare' : 'compare');
     el('dismiss').hidden = !session.before || !!before();
+    el('dismiss').textContent = t('reviewAlone');
     el('sync').parentElement.hidden = panes.length !== 2 || !panes.every(v => v.mode === 'active');
     if (el('sync').parentElement.hidden) el('sync').checked = false;
     el('dual').disabled ||= Boolean(session.before);
     el('dual').dataset.unavailable = String(Boolean(session.before));
+    guidance();
   }
   function sync(view, fraction) {
     if (el('sync').checked && Number.isFinite(fraction) && panes.includes(view)) {
@@ -207,7 +261,9 @@
     inspector.set(panes, dual, heading);
     retainAssets(panes);
     const file = current();
-    drafts.set(file, () => ({ sha: file.sha, path: file.path, text: inspector.markdown(), original: session.source, before: session.before }));
+    const partner = before()?.pinned ?? (session.before ? null : '');
+    drafts.set(file, partner, () => ({ sha: file.sha, path: file.path, text: inspector.markdown(),
+      original: session.source, before: partner, requested: session.before }));
     visited.delete(file.pinned);
     visited.set(file.pinned, { ...position(), label: file.path + ' @ ' + short(file) });
     if (visited.size > 100) visited.delete(visited.keys().next().value);
@@ -357,7 +413,7 @@
       if (source !== session.source || saved.before) activeShare = null;
       Object.assign(session, saved);
       commit(next, keepDual, heading);
-      let text = problem ? t(problem) : next.some(v => v.skipped) ? t('skipped') : '';
+      let text = problem ? t(problem) : next.some(v => v.skipped) && el('guidance').hidden ? t('skipped') : '';
       if (kind === 'latest' && !problem) text = previous.sha === file.sha ? t('fresh') : t('updated') + ': ' + short(previous) + ' → ' + short(file);
       finish(op, text, problem ? attempt : undefined);
       await rules(panes);
@@ -379,8 +435,13 @@
     const file = view.file;
     const ask = mode === 'repo' || needsRaw(file);
     const different = before() && before().base !== current().base;
-    choose(mode, review.identity(file) + ' · ' + t(view.side) + ' · ' + file.path + ' @ ' + short(file),
-      (different ? t('different') + '. ' : '') + (file.fork ? t('fork') + '. ' : '') +
+    const prRepo = session.pr?.split('/pull/')[0];
+    const head = session.revision === file.sha && prRepo === file.base ? session.headRepo : '';
+    const context = session.pr ? t('fromPr') + ' #' + session.pr.split('/').at(-1) + '. ' : '';
+    const origin = !head ? t('unverifiedOrigin') :
+      (prRepo.toLowerCase() === 'https://github.com/' + head.toLowerCase() ? t('sameRepo') : t('fork')) + ': ' + head;
+    choose(mode, t('viewedThrough') + ' ' + review.identity(file) + ' · ' + t(view.side) + ' · ' + file.path + ' @ ' + short(file),
+      context + origin + ' ' + (different ? t('different') + '. ' : '') +
       t(mode === 'active' ? 'warning' : 'repoHint'), mode === 'active' ? view.metadata.origins : []);
     form.onsubmit = () => { switchMode(view, mode, ask ? chrome.permissions.request(raw) : null); };
   }
@@ -392,6 +453,11 @@
       op.saving = true;
       el('stop').hidden = true;
       await worker('SAVE', { source: session.source, pinned: current().pinned, before: '' });
+      if (!before()) {
+        // A 404 can also hide a private file. Switch review scope only on explicit dismissal.
+        const item = session.files.find(f => f.url === current().pinned && f.before === session.before);
+        if (item) item.before = '';
+      }
       session.before = '';
       commit([panes.at(-1)], false, inspector.anchor());
       finish(op, '');
@@ -516,7 +582,7 @@
     const index = Number(el('queue').dataset.index), files = session.files;
     for (let offset = 1; offset <= files.length; offset++) {
       const i = (index + offset) % files.length;
-      if (!drafts.checked(files[i].url)) { move(i); break; }
+      if (!drafts.checked(files[i].url, files[i].before)) { move(i); break; }
     }
   };
   el('discover').onclick = async () => {
@@ -525,7 +591,7 @@
     try {
       const { files, partial } = await previewSource.discover(session, AbortSignal.timeout(20000));
       if (files.length) {
-        const merged = new Map((partial ? session.files : []).map(item => [item.url, item]));
+        const merged = new Map(session.files.filter(item => partial || !item.change).map(item => [item.url, item]));
         for (const item of files) merged.set(item.url, item);
         session.files = [...merged.values()].slice(0, 100);
         updateQueue();
@@ -555,7 +621,7 @@
     }
   };
   // Stop executable frames immediately; rebuilding from source must not prolong execution.
-  async function staticViews(clear = false, remap = null) {
+  async function staticViews(clear = false, remap = null, local = false) {
     if (pending?.saving || !current()) return;
     const op = begin();
     op.saving = panes.some(v => v.mode === 'active');
@@ -571,7 +637,7 @@
       const permitted = remap && await chrome.permissions.contains(raw);
       op.signal.throwIfAborted();
       const next = panes.map(view => {
-        if (!clear && !remap && view.mode !== 'active') return view;
+        if (!clear && !remap && !local && view.mode !== 'active') return view;
         const mode = permitted && view.mode === 'repo' ? 'repo' : 'local';
         const scope = clear ? { root: '', prefix: '' } : remap && view.file.base === current().base &&
           view.file.path.startsWith(remap.root) ? remap : siteFor(view.file);
@@ -595,7 +661,7 @@
       commit(next, dual, clear ? '' : heading);
       finish(op, rulesFailed ? t('expired') : '');
     } catch (error) {
-      failed(op, error, () => staticViews(clear, remap));
+      failed(op, error, () => staticViews(clear, remap, local));
     }
   }
   el('stopAll').onclick = () => staticViews();
@@ -634,22 +700,13 @@
   paths.querySelector('form').onsubmit = () => {
     staticViews(false, mapping());
   };
-  el('compact').checked = prefs.compact;
-  document.body.classList.toggle('compact', prefs.compact);
-  el('compact').onchange = async () => {
-    const compact = el('compact').checked;
-    document.body.classList.toggle('compact', compact);
-    const { display = {} } = await chrome.storage.local.get('display');
-    await chrome.storage.local.set({ display: { ...display, compact } });
-  };
-  el('collapse').onclick = () => {
-    const folded = document.body.classList.toggle('folded');
-    const button = el('collapse');
-    button.setAttribute('aria-expanded', String(!folded));
-    button.textContent = folded ? '+' : '−';
-    button.title = t(folded ? 'expand' : 'collapse');
-    button.setAttribute('aria-label', button.title);
-  };
+  function expand(open) {
+    el('advanced').hidden = !open;
+    el('collapse').setAttribute('aria-expanded', String(open));
+  }
+  expand(!prefs.compact);
+  el('collapse').onclick = () => expand(el('advanced').hidden);
+  setupCommands(inspector, expand);
   el('share').title = t('git');
   el('share').onclick = () => {
     try { copy(review.share(current(), before(), viewport.dimensions(), viewport.layout(), inspector.anchor())); }
@@ -672,16 +729,18 @@
       pane.raw = false;
       pane.denied = true;
       diagnostics(pane);
+      guidance();
     }
   });
-  const shortcuts = { o: 'outline', r: 'assets', m: 'summary', b: 'swap', ArrowLeft: 'prev', ArrowRight: 'next' };
+  const shortcuts = { k: 'commands', o: 'outline', r: 'assets', m: 'summary', b: 'swap', ArrowLeft: 'prev', ArrowRight: 'next' };
   el('keys').onclick = () => {
     choose('keys', t('shortcuts'), '', Object.entries(shortcuts).map(([key, name]) => 'Alt + ' + key.toUpperCase() + ' · ' + t(name)));
     form.onsubmit = null;
   };
   document.addEventListener('click', event => { if (!event.target.closest('summary')) el('more').open = false; });
   document.addEventListener('keydown', event => {
-    if (choice.open || paths.open) return;
+    if (choice.open || paths.open || el('palette').open) return;
+    if (event.isComposing) return;
     if (event.key === 'Escape') {
       if (el('more').open) el('more').open = false;
       else if (!el('inspector').hidden) inspector.open('');
@@ -699,6 +758,7 @@
   try {
     session = await worker('SESSION');
     activeShare = session.context;
+    if ((activeShare?.height ?? prefs.height) || prefs.zoom !== 100) expand(true);
     viewport = createViewport(prefs, activeShare, inspector.resized);
     if (prefs.outline) inspector.open('outline', false);
     await navigate({ url: session.pinned || session.source, source: session.source, before: session.before }, session.pinned ? 'open' : 'initial');
