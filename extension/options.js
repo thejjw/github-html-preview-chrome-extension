@@ -29,6 +29,8 @@
     list();
   }
   fill(await preferences.load());
+  // Do not let an initial storage read overwrite the user's first selection.
+  el('settings').hidden = false;
   el('reset').onclick = () => fill(preferences.defaults);
   el('add').onclick = () => {
     const name = el('name').value.trim();

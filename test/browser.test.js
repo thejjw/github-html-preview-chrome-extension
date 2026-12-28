@@ -281,6 +281,7 @@ test('shared comparisons require a click; presentation controls never grant trus
   assert.equal(await page.locator('.canvas').first().evaluate(n => n.offsetWidth), 600);
   await page.click('summary');
   const [options] = await Promise.all([ctx.waitForEvent('page'), page.click('#options')]);
+  await options.waitForSelector('#settings:visible');
   await options.selectOption('#language', 'ko');
   await options.selectOption('#theme', 'dark');
   await options.fill('#width', '414');
