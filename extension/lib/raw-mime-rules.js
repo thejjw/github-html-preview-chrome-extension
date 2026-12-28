@@ -66,8 +66,9 @@
       const operation = pending.catch(() => {}).then(async () => {
         const rules = await declarativeNetRequest.getSessionRules();
         const tabIds = new Set(tabIdsFromRules(rules));
-        if (enabled) tabIds.add(tabId);
-        else tabIds.delete(tabId);
+        if (tabId === null) tabIds.clear();
+        else if (enabled) tabIds.add(tabId);
+        else if (!tabIds.delete(tabId)) return;
         await declarativeNetRequest.updateSessionRules({
           removeRuleIds: RULE_IDS,
           addRules: buildRules(tabIds),
@@ -77,7 +78,7 @@
       return operation;
     }
 
-    return { setEnabled };
+    return { setEnabled, clear: () => setEnabled(null, false) };
   }
 
   return { RAW_ORIGIN, RULE_IDS, buildRules, tabIdsFromRules, previewTabId, createManager };

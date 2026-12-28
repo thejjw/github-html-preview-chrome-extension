@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GitHub Local HTML Preview</title><link rel="stylesheet" href="preview.css"></head>
+<body class="options"><div id="recover" hidden role="alert"><span data-text="recover"></span> <button id="retry" data-text="retry"></button></div><form id="settings" hidden>
+<strong>GitHub Local HTML Preview</strong><h1 data-text="preferences"></h1>
+<label><span data-text="language"></span><select id="language"><option value="system" data-text="system"></option><option value="en">English</option><option value="ko">한국어</option></select></label>
+<label><span data-text="theme"></span><select id="theme"><option value="system" data-text="system"></option><option value="light" data-text="light"></option><option value="dark" data-text="dark"></option></select></label>
+<label><span data-text="layout"></span><select id="layout"><option value="split" data-text="split"></option><option value="flip" data-text="flip"></option><option value="overlay" data-text="overlay"></option></select></label>
+<label><span data-text="scale"></span><span><input data-label="width" id="width" type="number" min="240" max="3840" placeholder="Auto"> × <input data-label="height" id="height" type="number" min="200" max="3840" placeholder="Auto"> px</span></label>
+<label><span data-text="zoom"></span><select id="zoom"><option value="0" data-text="fit"></option><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option><option value="125">125%</option><option value="150">150%</option></select></label>
+<label><span data-text="reuse"></span><input id="reuse" type="checkbox"></label>
+<label><span data-text="outline"></span><input id="outline" type="checkbox"></label>
+<label><span data-text="compact"></span><input id="compact" type="checkbox"></label>
+<label><span data-text="diagnostics"></span><input id="diagnostics" type="checkbox"></label>
+<h2 data-text="presets"></h2><div id="presets"></div>
+<div class="group"><input id="name" data-label="presetName" maxlength="32"><button type="button" id="add" data-text="save"></button></div>
+<p data-text="reloadHint"></p><footer><span role="status" id="result"></span><button id="reset" type="button" data-text="reset"></button><button class="primary" data-text="save"></button></footer>
+</form><script src="lib/preferences.js"></script><script src="options.js"></script></body></html>

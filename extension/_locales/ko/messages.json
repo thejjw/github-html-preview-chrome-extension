@@ -1,0 +1,797 @@
+{
+  "lang": {
+    "message": "ko"
+  },
+  "preview": {
+    "message": "HTML 미리보기"
+  },
+  "previewTitle": {
+    "message": "로컬 HTML 미리보기"
+  },
+  "loading": {
+    "message": "미리보기 불러오는 중…"
+  },
+  "source": {
+    "message": "GitHub에서 보기"
+  },
+  "permalink": {
+    "message": "고정 링크 복사"
+  },
+  "share": {
+    "message": "미리보기 링크 복사"
+  },
+  "copied": {
+    "message": "링크를 복사했습니다"
+  },
+  "copyError": {
+    "message": "링크를 복사하지 못했습니다."
+  },
+  "latest": {
+    "message": "최신 버전 가져오기"
+  },
+  "reload": {
+    "message": "현재 버전 다시 불러오기"
+  },
+  "local": {
+    "message": "로컬 전용"
+  },
+  "repo": {
+    "message": "저장소 리소스"
+  },
+  "active": {
+    "message": "활성 콘텐츠"
+  },
+  "mode": {
+    "message": "렌더링 모드"
+  },
+  "warning": {
+    "message": "스크립트는 여기에 없는 서버로도 문서를 보낼 수 있습니다. 신뢰하는 코드만 실행하세요."
+  },
+  "repoHint": {
+    "message": "이 GitHub 버전의 정적 파일을 불러옵니다. 스크립트는 실행되지 않습니다."
+  },
+  "permission": {
+    "message": "저장소 리소스를 불러오려면 GitHub Raw 권한이 필요합니다."
+  },
+  "rawDenied": {
+    "message": "GitHub Raw 권한이 없어 CSS 또는 스크립트를 불러오지 못할 수 있습니다."
+  },
+  "allow": {
+    "message": "한 번 허용"
+  },
+  "cancel": {
+    "message": "취소"
+  },
+  "compare": {
+    "message": "비교"
+  },
+  "closeCompare": {
+    "message": "비교 종료"
+  },
+  "other": {
+    "message": "이전 버전 또는 GitHub 파일 URL"
+  },
+  "before": {
+    "message": "이전"
+  },
+  "after": {
+    "message": "이후"
+  },
+  "sync": {
+    "message": "스크롤 동기화"
+  },
+  "fullscreen": {
+    "message": "전체 화면"
+  },
+  "exitFullscreen": {
+    "message": "전체 화면 종료"
+  },
+  "width": {
+    "message": "화면 너비"
+  },
+  "custom": {
+    "message": "직접 입력"
+  },
+  "full": {
+    "message": "전체 너비"
+  },
+  "resize": {
+    "message": "드래그하여 크기 조절"
+  },
+  "reuse": {
+    "message": "미리보기 탭 재사용"
+  },
+  "options": {
+    "message": "추가 옵션"
+  },
+  "failures": {
+    "message": "사용할 수 없거나 차단된 리소스"
+  },
+  "retry": {
+    "message": "다시 시도"
+  },
+  "pages": {
+    "message": "연결된 페이지"
+  },
+  "back": {
+    "message": "뒤로"
+  },
+  "gist": {
+    "message": "Gist 접근 허용"
+  },
+  "files": {
+    "message": "Gist 파일"
+  },
+  "expired": {
+    "message": "미리보기가 만료되었습니다. GitHub에서 파일을 다시 여세요."
+  },
+  "binary": {
+    "message": "바이너리 파일은 미리 볼 수 없습니다."
+  },
+  "large": {
+    "message": "파일이 미리보기 크기 제한을 초과합니다."
+  },
+  "empty": {
+    "message": "빈 파일입니다."
+  },
+  "incomplete": {
+    "message": "GitHub에서 이 버전의 전체 소스를 제공하지 않았습니다."
+  },
+  "invalid": {
+    "message": "올바르지 않은 HTML 또는 XHTML 문서입니다."
+  },
+  "unavailable": {
+    "message": "파일을 열 수 없습니다. GitHub URL과 접근 권한을 확인하세요."
+  },
+  "timeout": {
+    "message": "미리보기 시간이 초과되었습니다. 다시 시도하거나 GitHub에서 여세요."
+  },
+  "compareError": {
+    "message": "비교 파일을 불러오지 못했습니다. 버전 또는 URL을 확인하세요."
+  },
+  "git": {
+    "message": "확장 프로그램과 저장소 접근 권한이 있는 사용자가 로컬 미리보기를 열 수 있는 링크입니다."
+  },
+  "skipped": {
+    "message": "스크립트와 외부 리소스가 꺼져 있습니다. 불러오려면 렌더링 모드를 선택하세요."
+  },
+  "external": {
+    "message": "외부 링크"
+  },
+  "open": {
+    "message": "새 탭에서 열기"
+  },
+  "noBase": {
+    "message": "이 경로에서 이전 버전을 불러오지 못했습니다."
+  },
+  "preferences": {
+    "message": "환경 설정"
+  },
+  "theme": {
+    "message": "화면 모드"
+  },
+  "language": {
+    "message": "언어"
+  },
+  "dark": {
+    "message": "어둡게"
+  },
+  "light": {
+    "message": "밝게"
+  },
+  "system": {
+    "message": "시스템 기본값"
+  },
+  "saved": {
+    "message": "저장됨"
+  },
+  "save": {
+    "message": "저장"
+  },
+  "reset": {
+    "message": "초기화"
+  },
+  "presets": {
+    "message": "저장된 크기"
+  },
+  "presetName": {
+    "message": "크기 이름"
+  },
+  "remove": {
+    "message": "삭제"
+  },
+  "height": {
+    "message": "높이"
+  },
+  "rotate": {
+    "message": "화면 회전"
+  },
+  "zoom": {
+    "message": "확대/축소"
+  },
+  "fit": {
+    "message": "맞춤"
+  },
+  "actual": {
+    "message": "실제 크기"
+  },
+  "auto": {
+    "message": "자동"
+  },
+  "layout": {
+    "message": "비교 방식"
+  },
+  "split": {
+    "message": "나란히"
+  },
+  "flip": {
+    "message": "전환"
+  },
+  "overlay": {
+    "message": "겹쳐 보기"
+  },
+  "opacity": {
+    "message": "이후 불투명도"
+  },
+  "dual": {
+    "message": "두 가지 너비"
+  },
+  "single": {
+    "message": "단일 보기"
+  },
+  "mobile": {
+    "message": "모바일"
+  },
+  "desktop": {
+    "message": "데스크톱"
+  },
+  "review": {
+    "message": "검토"
+  },
+  "outline": {
+    "message": "목차"
+  },
+  "find": {
+    "message": "제목 검색"
+  },
+  "changes": {
+    "message": "문서 변경 사항"
+  },
+  "assets": {
+    "message": "리소스"
+  },
+  "inspect": {
+    "message": "검사"
+  },
+  "markdown": {
+    "message": "마크다운 복사"
+  },
+  "notes": {
+    "message": "검토 메모 (저장 안 됨)"
+  },
+  "headings": {
+    "message": "제목"
+  },
+  "images": {
+    "message": "이미지"
+  },
+  "scripts": {
+    "message": "외부 스크립트"
+  },
+  "styles": {
+    "message": "스타일시트"
+  },
+  "origins": {
+    "message": "참조 출처"
+  },
+  "none": {
+    "message": "감지된 항목 없음"
+  },
+  "onlyBefore": {
+    "message": "이전에만 있음"
+  },
+  "onlyAfter": {
+    "message": "이후에만 있음"
+  },
+  "headingLink": {
+    "message": "섹션 링크 복사"
+  },
+  "jumpStatic": {
+    "message": "정적 모드에서 섹션 이동이 가능합니다."
+  },
+  "scriptsOn": {
+    "message": "스크립트 켜짐"
+  },
+  "scriptsOff": {
+    "message": "스크립트 꺼짐"
+  },
+  "queue": {
+    "message": "페이지에서 찾은 파일"
+  },
+  "prev": {
+    "message": "이전 파일"
+  },
+  "next": {
+    "message": "다음 파일"
+  },
+  "pr": {
+    "message": "PR 보기"
+  },
+  "added": {
+    "message": "추가"
+  },
+  "modified": {
+    "message": "수정"
+  },
+  "renamed": {
+    "message": "이름 변경"
+  },
+  "deleted": {
+    "message": "삭제"
+  },
+  "fresh": {
+    "message": "최신 버전입니다"
+  },
+  "updated": {
+    "message": "업데이트됨"
+  },
+  "retained": {
+    "message": "현재 표시 중"
+  },
+  "blocked": {
+    "message": "모드에 의해 차단됨"
+  },
+  "loaded": {
+    "message": "불러옴"
+  },
+  "budget": {
+    "message": "리소스 한도에 도달했습니다"
+  },
+  "unsupported": {
+    "message": "지원하지 않는 형식 또는 경로"
+  },
+  "redirect": {
+    "message": "지원하지 않는 리디렉션"
+  },
+  "missing": {
+    "message": "없거나 접근할 수 없음"
+  },
+  "assetLarge": {
+    "message": "파일 크기 초과"
+  },
+  "unknown": {
+    "message": "차단되었거나 사용할 수 없음"
+  },
+  "failedCount": {
+    "message": "사용할 수 없음"
+  },
+  "progress": {
+    "message": "리소스 불러오는 중"
+  },
+  "canceled": {
+    "message": "불러오기를 취소했습니다"
+  },
+  "again": {
+    "message": "리소스 다시 시도"
+  },
+  "shared": {
+    "message": "공유된 비교 불러오기"
+  },
+  "linkedHint": {
+    "message": "도구 모음의 연결된 페이지에서 선택하세요"
+  },
+  "externalHint": {
+    "message": "도구 모음의 외부 링크에서 선택하세요"
+  },
+  "close": {
+    "message": "닫기"
+  },
+  "choose": {
+    "message": "선택"
+  },
+  "saveError": {
+    "message": "저장하지 못했습니다"
+  },
+  "diagnostics": {
+    "message": "리소스 경고 표시"
+  },
+  "summary": {
+    "message": "검토 요약"
+  },
+  "detailsHint": {
+    "message": "정적 참조만 표시됩니다. 실행 시 요청은 다를 수 있습니다."
+  },
+  "resourceHint": {
+    "message": "GitHub 권한과 파일 경로를 확인한 후 다시 시도하세요."
+  },
+  "compareHint": {
+    "message": "구조 변경을 보려면 두 버전을 선택하세요."
+  },
+  "shortcuts": {
+    "message": "키보드 단축키"
+  },
+  "scale": {
+    "message": "화면 크기"
+  },
+  "newCompare": {
+    "message": "버전 비교"
+  },
+  "reloadHint": {
+    "message": "새 파일 또는 버전을 열면 로컬 모드가 적용됩니다."
+  },
+  "discovery": {
+    "message": "제목 200개와 각 유형의 참조 500개까지만 비교합니다."
+  },
+  "swap": {
+    "message": "버전 전환"
+  },
+  "menu": {
+    "message": "추가 옵션"
+  },
+  "continueAction": {
+    "message": "계속"
+  },
+  "additional": {
+    "message": "두 번째 너비"
+  },
+  "prCheck": {
+    "message": "새 버전 확인"
+  },
+  "prChanged": {
+    "message": "PR 버전이 변경되었습니다. PR을 열어 확인하세요."
+  },
+  "prFailed": {
+    "message": "버전을 확인하지 못했습니다. GitHub에서 PR을 여세요."
+  },
+  "disabledHint": {
+    "message": "미리보기에서 사용할 수 없는 링크입니다. 소스에서 확인하세요."
+  },
+  "prSame": {
+    "message": "처음 열었을 때와 동일한 PR 버전입니다"
+  },
+  "assetTimeout": {
+    "message": "다운로드 시간 초과"
+  },
+  "health": {
+    "message": "문서 상태"
+  },
+  "healthHint": {
+    "message": "정적 HTML 검사이며 접근성 인증이 아닙니다."
+  },
+  "noTitle": {
+    "message": "문서 제목 없음"
+  },
+  "noLang": {
+    "message": "문서 언어 없음"
+  },
+  "noViewport": {
+    "message": "뷰포트 선언 없음"
+  },
+  "duplicateId": {
+    "message": "중복 ID"
+  },
+  "noAlt": {
+    "message": "alt 속성이 없는 이미지"
+  },
+  "brokenAnchor": {
+    "message": "대상이 없는 문서 내 링크"
+  },
+  "skippedLevel": {
+    "message": "건너뛴 제목 단계"
+  },
+  "noLabel": {
+    "message": "레이블이 없을 수 있는 필드"
+  },
+  "emptyControl": {
+    "message": "비어 있을 수 있는 컨트롤"
+  },
+  "unsupportedRef": {
+    "message": "지원되지 않는 참조"
+  },
+  "insecureRef": {
+    "message": "HTTP 참조"
+  },
+  "ignoredBase": {
+    "message": "외부 또는 잘못된 기준 경로 무시됨"
+  },
+  "breakpoints": {
+    "message": "CSS 분기점"
+  },
+  "breakHint": {
+    "message": "불러온 CSS만 표시합니다. 상대 단위는 16px 기준 추정값입니다."
+  },
+  "adjacent": {
+    "message": "인접 너비 비교"
+  },
+  "site": {
+    "message": "사이트 경로"
+  },
+  "siteRoot": {
+    "message": "사이트 루트"
+  },
+  "prefix": {
+    "message": "URL 접두사"
+  },
+  "apply": {
+    "message": "사이트 경로 적용"
+  },
+  "siteHint": {
+    "message": "/ 로 제공할 폴더를 선택하세요. 실행 중인 스크립트가 중지되며 승인한 정적 파일은 다시 로드될 수 있습니다."
+  },
+  "suggested": {
+    "message": "추천"
+  },
+  "sourceFiles": {
+    "message": "GitHub의 기타 파일"
+  },
+  "forward": {
+    "message": "앞으로"
+  },
+  "history": {
+    "message": "방문한 페이지"
+  },
+  "checked": {
+    "message": "검토 완료"
+  },
+  "pendingReview": {
+    "message": "미검토"
+  },
+  "allFiles": {
+    "message": "모든 파일"
+  },
+  "nextPending": {
+    "message": "다음 미검토 파일"
+  },
+  "drafts": {
+    "message": "검토 초안"
+  },
+  "carry": {
+    "message": "이전 메모 가져오기"
+  },
+  "copyAll": {
+    "message": "전체 검토 복사"
+  },
+  "clearReview": {
+    "message": "검토 데이터 지우기"
+  },
+  "confirmClear": {
+    "message": "이 검토의 메모, 진행 상황, 방문 기록, 캐시와 사이트 설정을 지울까요?"
+  },
+  "stopAll": {
+    "message": "모든 스크립트 끄기"
+  },
+  "copyPath": {
+    "message": "파일 경로 복사"
+  },
+  "copySha": {
+    "message": "버전 ID 복사"
+  },
+  "different": {
+    "message": "서로 다른 저장소"
+  },
+  "fork": {
+    "message": "포크"
+  },
+  "compact": {
+    "message": "처음에 고급 화면 설정 숨기기"
+  },
+  "collapse": {
+    "message": "도구 접기"
+  },
+  "expand": {
+    "message": "도구 펼치기"
+  },
+  "filterResources": {
+    "message": "경로 검색"
+  },
+  "errorsOnly": {
+    "message": "실패만 표시"
+  },
+  "copyDetails": {
+    "message": "안전한 진단 정보 복사"
+  },
+  "cacheHit": {
+    "message": "재사용"
+  },
+  "transfer": {
+    "message": "다운로드"
+  },
+  "freshLoad": {
+    "message": "캐시 없이 새로고침"
+  },
+  "discover": {
+    "message": "GitHub 변경 내역에서 파일 찾기"
+  },
+  "partial": {
+    "message": "일부 파일을 표시하지 못했습니다."
+  },
+  "prUnknown": {
+    "message": "비교 정보가 없습니다. 파일 보기 또는 직접 기준 선택을 사용하세요."
+  },
+  "noticeReady": {
+    "message": "미리보기 준비 완료"
+  },
+  "keepOld": {
+    "message": "이전 보기를 유지합니다. 불러왔던 일부 파일을 가져오지 못했습니다."
+  },
+  "importNotes": {
+    "message": "다른 버전의 메모"
+  },
+  "progressFiles": {
+    "message": "검토 진행 상황"
+  },
+  "recover": {
+    "message": "환경 설정을 불러오지 못했습니다. 다시 시도하세요."
+  },
+  "noIssues": {
+    "message": "검사에서 문제가 발견되지 않았습니다."
+  },
+  "folder": {
+    "message": "폴더"
+  },
+  "identity": {
+    "message": "저장소"
+  },
+  "previousSource": {
+    "message": "이전 소스"
+  },
+  "currentSource": {
+    "message": "이후 소스"
+  },
+  "resetSize": {
+    "message": "실제 크기 (100%)"
+  },
+  "proceed": {
+    "message": "계속"
+  },
+  "siteInvalid": {
+    "message": "호스트나 상위 폴더 이동이 없는 경로를 입력하세요."
+  },
+  "reportLimit": {
+    "message": "검토 메모 한도입니다. 지우기 전에 복사하세요."
+  },
+  "snapshot": {
+    "message": "다른 파일은 마지막 편집 시점 기준입니다."
+  },
+  "commands": {
+    "message": "명령 검색"
+  },
+  "responsive": {
+    "message": "화면 크기"
+  },
+  "priorReview": {
+    "message": "이전에 검토한 기준:"
+  },
+  "noComparison": {
+    "message": "비교 없음"
+  },
+  "choosePage": {
+    "message": "페이지 비교"
+  },
+  "pagePath": {
+    "message": "변경되지 않은 페이지를 포함한 저장소 루트 기준 HTML 경로"
+  },
+  "badPage": {
+    "message": "상대 HTML 파일 경로를 입력하세요."
+  },
+  "viewedThrough": {
+    "message": "다음 경로를 통해 보기:"
+  },
+  "fromPr": {
+    "message": "열었던 PR"
+  },
+  "sameRepo": {
+    "message": "PR 헤드 저장소"
+  },
+  "unverifiedOrigin": {
+    "message": "작성자 미확인. 포크에서 가져온 코드일 수 있습니다."
+  },
+  "mixed": {
+    "message": "렌더링 모드가 다릅니다."
+  },
+  "matchLocal": {
+    "message": "양쪽 모두 로컬 전용"
+  },
+  "bothAssets": {
+    "message": "양쪽 저장소 리소스 불러오기"
+  },
+  "localPair": {
+    "message": "외부 파일은 꺼져 있습니다."
+  },
+  "stylesOff": {
+    "message": "저장소 스타일이 꺼져 있습니다."
+  },
+  "emptyStatic": {
+    "message": "정적 텍스트나 미디어를 찾지 못했습니다. 스크립트가 꺼져 있습니다."
+  },
+  "inspectScript": {
+    "message": "스크립트 권한 확인"
+  },
+  "access": {
+    "message": "GitHub 접근 거부"
+  },
+  "limitsHint": {
+    "message": "제한: 48개, 전체 12MiB, 파일당 4MiB, 스타일시트당 512KiB."
+  },
+  "verifyAccess": {
+    "message": "GitHub에서 접근 권한 확인"
+  },
+  "assetBytes": {
+    "message": "불러온 파일 내용"
+  },
+  "byteHint": {
+    "message": "참조 목록은 경로만 비교합니다. 바이트 비교는 양쪽에 저장소 리소스를 불러오세요."
+  },
+  "equalBytes": {
+    "message": "내용 동일"
+  },
+  "differentBytes": {
+    "message": "내용 다름"
+  },
+  "notCompared": {
+    "message": "비교 안 됨"
+  },
+  "incompleteAssets": {
+    "message": "일부 파일을 불러오지 못해 부분 비교합니다."
+  },
+  "sectionChanges": {
+    "message": "섹션 변경 사항"
+  },
+  "ignoreSpace": {
+    "message": "공백 차이 무시"
+  },
+  "intro": {
+    "message": "첫 제목 이전"
+  },
+  "partialText": {
+    "message": "일부 내용이 생략되었습니다."
+  },
+  "block_p": {
+    "message": "문단"
+  },
+  "block_a": {
+    "message": "링크"
+  },
+  "block_img": {
+    "message": "이미지"
+  },
+  "block_tr": {
+    "message": "행"
+  },
+  "reviewAlone": {
+    "message": "이 파일만 검토"
+  },
+  "queryHidden": {
+    "message": "쿼리 숨김"
+  },
+  "staticScope": {
+    "message": "실행 결과가 아닌 원본 블록입니다. 쿼리 값은 숨깁니다."
+  },
+  "block_heading": {
+    "message": "제목"
+  },
+  "block_li": {
+    "message": "목록 항목"
+  },
+  "block_dt": {
+    "message": "용어"
+  },
+  "block_dd": {
+    "message": "정의"
+  },
+  "block_pre": {
+    "message": "서식 지정"
+  },
+  "block_blockquote": {
+    "message": "인용"
+  },
+  "block_figcaption": {
+    "message": "그림 설명"
+  },
+  "block_caption": {
+    "message": "설명"
+  },
+  "block_div": {
+    "message": "텍스트"
+  }
+}

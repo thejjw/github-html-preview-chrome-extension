@@ -1,0 +1,797 @@
+{
+  "lang": {
+    "message": "en"
+  },
+  "preview": {
+    "message": "Preview HTML"
+  },
+  "previewTitle": {
+    "message": "Local HTML preview"
+  },
+  "loading": {
+    "message": "Loading preview…"
+  },
+  "source": {
+    "message": "View on GitHub"
+  },
+  "permalink": {
+    "message": "Copy permalink"
+  },
+  "share": {
+    "message": "Copy preview link"
+  },
+  "copied": {
+    "message": "Link copied"
+  },
+  "copyError": {
+    "message": "Could not copy the link."
+  },
+  "latest": {
+    "message": "Get latest"
+  },
+  "reload": {
+    "message": "Reload revision"
+  },
+  "local": {
+    "message": "Local only"
+  },
+  "repo": {
+    "message": "Repository assets"
+  },
+  "active": {
+    "message": "Active content"
+  },
+  "mode": {
+    "message": "Rendering mode"
+  },
+  "warning": {
+    "message": "Scripts can send document contents to other hosts, including ones not listed here. Only run trusted code."
+  },
+  "repoHint": {
+    "message": "Loads static files from this GitHub revision. Scripts stay off."
+  },
+  "permission": {
+    "message": "GitHub Raw access is needed for repository assets."
+  },
+  "rawDenied": {
+    "message": "GitHub Raw permission is off. Linked CSS or scripts may fail."
+  },
+  "allow": {
+    "message": "Allow once"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "compare": {
+    "message": "Compare"
+  },
+  "closeCompare": {
+    "message": "End comparison"
+  },
+  "other": {
+    "message": "Earlier revision or GitHub file URL"
+  },
+  "before": {
+    "message": "Before"
+  },
+  "after": {
+    "message": "After"
+  },
+  "sync": {
+    "message": "Sync scroll"
+  },
+  "fullscreen": {
+    "message": "Fullscreen"
+  },
+  "exitFullscreen": {
+    "message": "Exit fullscreen"
+  },
+  "width": {
+    "message": "Viewport width"
+  },
+  "custom": {
+    "message": "Custom"
+  },
+  "full": {
+    "message": "Full width"
+  },
+  "resize": {
+    "message": "Drag to resize"
+  },
+  "reuse": {
+    "message": "Reuse preview tab"
+  },
+  "options": {
+    "message": "More options"
+  },
+  "failures": {
+    "message": "Resources unavailable or blocked"
+  },
+  "retry": {
+    "message": "Retry"
+  },
+  "pages": {
+    "message": "Linked pages"
+  },
+  "back": {
+    "message": "Back"
+  },
+  "gist": {
+    "message": "Allow Gist access"
+  },
+  "files": {
+    "message": "Gist files"
+  },
+  "expired": {
+    "message": "This preview has expired. Open the file on GitHub again."
+  },
+  "binary": {
+    "message": "Cannot preview binary files."
+  },
+  "large": {
+    "message": "The file exceeds the preview size limit."
+  },
+  "empty": {
+    "message": "This file is empty."
+  },
+  "incomplete": {
+    "message": "GitHub did not provide complete source for this revision."
+  },
+  "invalid": {
+    "message": "Invalid HTML or XHTML document."
+  },
+  "unavailable": {
+    "message": "Could not open this file. Check the GitHub URL and your access."
+  },
+  "timeout": {
+    "message": "The preview timed out. Retry or open on GitHub."
+  },
+  "compareError": {
+    "message": "Cannot load the comparison file. Check the revision or URL."
+  },
+  "git": {
+    "message": "This link opens a local preview for people who have the extension and repository access."
+  },
+  "skipped": {
+    "message": "Scripts and external resources are off. Choose a rendering mode to load them."
+  },
+  "external": {
+    "message": "External links"
+  },
+  "open": {
+    "message": "Open in a new tab"
+  },
+  "noBase": {
+    "message": "Could not load an earlier version at this path."
+  },
+  "preferences": {
+    "message": "Preferences"
+  },
+  "theme": {
+    "message": "Appearance"
+  },
+  "language": {
+    "message": "Language"
+  },
+  "dark": {
+    "message": "Dark"
+  },
+  "light": {
+    "message": "Light"
+  },
+  "system": {
+    "message": "System"
+  },
+  "saved": {
+    "message": "Saved"
+  },
+  "save": {
+    "message": "Save"
+  },
+  "reset": {
+    "message": "Reset"
+  },
+  "presets": {
+    "message": "Saved sizes"
+  },
+  "presetName": {
+    "message": "Preset name"
+  },
+  "remove": {
+    "message": "Remove"
+  },
+  "height": {
+    "message": "Height"
+  },
+  "rotate": {
+    "message": "Rotate viewport"
+  },
+  "zoom": {
+    "message": "Zoom"
+  },
+  "fit": {
+    "message": "Fit"
+  },
+  "actual": {
+    "message": "Actual size"
+  },
+  "auto": {
+    "message": "Auto"
+  },
+  "layout": {
+    "message": "Comparison layout"
+  },
+  "split": {
+    "message": "Side by side"
+  },
+  "flip": {
+    "message": "Flip"
+  },
+  "overlay": {
+    "message": "Overlay"
+  },
+  "opacity": {
+    "message": "After opacity"
+  },
+  "dual": {
+    "message": "Two widths"
+  },
+  "single": {
+    "message": "Single view"
+  },
+  "mobile": {
+    "message": "Mobile"
+  },
+  "desktop": {
+    "message": "Desktop"
+  },
+  "review": {
+    "message": "Review"
+  },
+  "outline": {
+    "message": "Outline"
+  },
+  "find": {
+    "message": "Filter headings"
+  },
+  "changes": {
+    "message": "Document changes"
+  },
+  "assets": {
+    "message": "Resources"
+  },
+  "inspect": {
+    "message": "Inspect"
+  },
+  "markdown": {
+    "message": "Copy Markdown"
+  },
+  "notes": {
+    "message": "Review notes (not saved)"
+  },
+  "headings": {
+    "message": "Headings"
+  },
+  "images": {
+    "message": "Images"
+  },
+  "scripts": {
+    "message": "External scripts"
+  },
+  "styles": {
+    "message": "Stylesheets"
+  },
+  "origins": {
+    "message": "Referenced origins"
+  },
+  "none": {
+    "message": "None detected"
+  },
+  "onlyBefore": {
+    "message": "Before only"
+  },
+  "onlyAfter": {
+    "message": "After only"
+  },
+  "headingLink": {
+    "message": "Copy section link"
+  },
+  "jumpStatic": {
+    "message": "Section navigation is available in static modes."
+  },
+  "scriptsOn": {
+    "message": "Scripts on"
+  },
+  "scriptsOff": {
+    "message": "Scripts off"
+  },
+  "queue": {
+    "message": "Files found on this page"
+  },
+  "prev": {
+    "message": "Previous file"
+  },
+  "next": {
+    "message": "Next file"
+  },
+  "pr": {
+    "message": "View PR"
+  },
+  "added": {
+    "message": "Added"
+  },
+  "modified": {
+    "message": "Modified"
+  },
+  "renamed": {
+    "message": "Renamed"
+  },
+  "deleted": {
+    "message": "Deleted"
+  },
+  "fresh": {
+    "message": "Already up to date"
+  },
+  "updated": {
+    "message": "Updated"
+  },
+  "retained": {
+    "message": "Still showing"
+  },
+  "blocked": {
+    "message": "Blocked by mode"
+  },
+  "loaded": {
+    "message": "Loaded"
+  },
+  "budget": {
+    "message": "Resource limit reached"
+  },
+  "unsupported": {
+    "message": "Unsupported type or path"
+  },
+  "redirect": {
+    "message": "Unsupported redirect"
+  },
+  "missing": {
+    "message": "Missing or inaccessible"
+  },
+  "assetLarge": {
+    "message": "File too large"
+  },
+  "unknown": {
+    "message": "Blocked or unavailable"
+  },
+  "failedCount": {
+    "message": "Unavailable"
+  },
+  "progress": {
+    "message": "Loading resources"
+  },
+  "canceled": {
+    "message": "Loading canceled"
+  },
+  "again": {
+    "message": "Retry resources"
+  },
+  "shared": {
+    "message": "Load shared comparison"
+  },
+  "linkedHint": {
+    "message": "Choose from Linked pages in the toolbar"
+  },
+  "externalHint": {
+    "message": "Choose from External links in the toolbar"
+  },
+  "close": {
+    "message": "Close"
+  },
+  "choose": {
+    "message": "Select"
+  },
+  "saveError": {
+    "message": "Could not save"
+  },
+  "diagnostics": {
+    "message": "Show resource warnings"
+  },
+  "summary": {
+    "message": "Review summary"
+  },
+  "detailsHint": {
+    "message": "Static references only. Runtime requests may differ."
+  },
+  "resourceHint": {
+    "message": "Check your GitHub access and file paths. Retry after correcting the cause."
+  },
+  "compareHint": {
+    "message": "Choose two revisions to see structural changes."
+  },
+  "shortcuts": {
+    "message": "Keyboard shortcuts"
+  },
+  "scale": {
+    "message": "Viewport"
+  },
+  "newCompare": {
+    "message": "Compare revisions"
+  },
+  "reloadHint": {
+    "message": "Use local mode after opening a new file or revision."
+  },
+  "discovery": {
+    "message": "Only the first 200 headings and 500 references per type are compared."
+  },
+  "swap": {
+    "message": "Switch revision"
+  },
+  "menu": {
+    "message": "More options"
+  },
+  "continueAction": {
+    "message": "Continue"
+  },
+  "additional": {
+    "message": "Second width"
+  },
+  "prCheck": {
+    "message": "Check for newer revision"
+  },
+  "prChanged": {
+    "message": "PR revision changed. Open the PR to review it."
+  },
+  "prFailed": {
+    "message": "Could not check the revision. Open the PR on GitHub."
+  },
+  "disabledHint": {
+    "message": "This link is disabled in the preview. Open the source to inspect it."
+  },
+  "prSame": {
+    "message": "PR head unchanged since opening"
+  },
+  "assetTimeout": {
+    "message": "Download timed out"
+  },
+  "health": {
+    "message": "Document health"
+  },
+  "healthHint": {
+    "message": "Static HTML checks only, not an accessibility audit."
+  },
+  "noTitle": {
+    "message": "Missing document title"
+  },
+  "noLang": {
+    "message": "Missing document language"
+  },
+  "noViewport": {
+    "message": "Missing viewport declaration"
+  },
+  "duplicateId": {
+    "message": "Duplicate IDs"
+  },
+  "noAlt": {
+    "message": "Images without alt attributes"
+  },
+  "brokenAnchor": {
+    "message": "Unresolved local anchors"
+  },
+  "skippedLevel": {
+    "message": "Skipped heading levels"
+  },
+  "noLabel": {
+    "message": "Possibly unlabeled fields"
+  },
+  "emptyControl": {
+    "message": "Possibly empty controls"
+  },
+  "unsupportedRef": {
+    "message": "Unsupported references"
+  },
+  "insecureRef": {
+    "message": "HTTP references"
+  },
+  "ignoredBase": {
+    "message": "Ignored external or invalid base"
+  },
+  "breakpoints": {
+    "message": "CSS breakpoints"
+  },
+  "breakHint": {
+    "message": "Loaded CSS only. Relative units use an estimated 16 px."
+  },
+  "adjacent": {
+    "message": "Compare adjacent widths"
+  },
+  "site": {
+    "message": "Site paths"
+  },
+  "siteRoot": {
+    "message": "Site root"
+  },
+  "prefix": {
+    "message": "URL prefix"
+  },
+  "apply": {
+    "message": "Apply site paths"
+  },
+  "siteHint": {
+    "message": "Choose the folder served as /. Active scripts will stop. Approved static assets may be reloaded."
+  },
+  "suggested": {
+    "message": "Suggested"
+  },
+  "sourceFiles": {
+    "message": "Other files on GitHub"
+  },
+  "forward": {
+    "message": "Forward"
+  },
+  "history": {
+    "message": "Visited pages"
+  },
+  "checked": {
+    "message": "Reviewed"
+  },
+  "pendingReview": {
+    "message": "Unreviewed"
+  },
+  "allFiles": {
+    "message": "All files"
+  },
+  "nextPending": {
+    "message": "Next unreviewed"
+  },
+  "drafts": {
+    "message": "Review drafts"
+  },
+  "carry": {
+    "message": "Copy earlier notes here"
+  },
+  "copyAll": {
+    "message": "Copy combined review"
+  },
+  "clearReview": {
+    "message": "Clear review data"
+  },
+  "confirmClear": {
+    "message": "Clear notes, progress, navigation history, cached assets and site settings for this review?"
+  },
+  "stopAll": {
+    "message": "Disable all scripts"
+  },
+  "copyPath": {
+    "message": "Copy file path"
+  },
+  "copySha": {
+    "message": "Copy revision ID"
+  },
+  "different": {
+    "message": "Different repositories"
+  },
+  "fork": {
+    "message": "Fork"
+  },
+  "compact": {
+    "message": "Hide advanced viewport controls initially"
+  },
+  "collapse": {
+    "message": "Collapse tools"
+  },
+  "expand": {
+    "message": "Show tools"
+  },
+  "filterResources": {
+    "message": "Filter by path"
+  },
+  "errorsOnly": {
+    "message": "Unavailable only"
+  },
+  "copyDetails": {
+    "message": "Copy sanitized diagnostics"
+  },
+  "cacheHit": {
+    "message": "Reused"
+  },
+  "transfer": {
+    "message": "Downloaded"
+  },
+  "freshLoad": {
+    "message": "Reload without cache"
+  },
+  "discover": {
+    "message": "Find files in GitHub diff"
+  },
+  "partial": {
+    "message": "Some files could not be listed."
+  },
+  "prUnknown": {
+    "message": "Comparison metadata unavailable. Use View file or choose a base manually."
+  },
+  "noticeReady": {
+    "message": "Preview ready"
+  },
+  "keepOld": {
+    "message": "Earlier view retained. Some previously loaded files failed."
+  },
+  "importNotes": {
+    "message": "Notes from another revision"
+  },
+  "progressFiles": {
+    "message": "Review progress"
+  },
+  "recover": {
+    "message": "Cannot load preferences. Retry before editing."
+  },
+  "noIssues": {
+    "message": "No issues detected by these checks."
+  },
+  "folder": {
+    "message": "Folder"
+  },
+  "identity": {
+    "message": "Repository"
+  },
+  "previousSource": {
+    "message": "Before source"
+  },
+  "currentSource": {
+    "message": "After source"
+  },
+  "resetSize": {
+    "message": "Actual size (100%)"
+  },
+  "proceed": {
+    "message": "Continue"
+  },
+  "siteInvalid": {
+    "message": "Enter a valid URL path without a host or traversal."
+  },
+  "reportLimit": {
+    "message": "Review draft limit reached. Copy notes before clearing."
+  },
+  "snapshot": {
+    "message": "Other files reflect their last edit."
+  },
+  "commands": {
+    "message": "Search commands"
+  },
+  "responsive": {
+    "message": "Viewport"
+  },
+  "priorReview": {
+    "message": "Previously reviewed against:"
+  },
+  "noComparison": {
+    "message": "No comparison"
+  },
+  "choosePage": {
+    "message": "Compare a page"
+  },
+  "pagePath": {
+    "message": "HTML path from the repository root, including unchanged pages"
+  },
+  "badPage": {
+    "message": "Enter a relative HTML file path."
+  },
+  "viewedThrough": {
+    "message": "Viewed through"
+  },
+  "fromPr": {
+    "message": "Opened from PR"
+  },
+  "sameRepo": {
+    "message": "PR head repository"
+  },
+  "unverifiedOrigin": {
+    "message": "Author not verified. This code may come from a fork."
+  },
+  "mixed": {
+    "message": "Rendering modes differ."
+  },
+  "matchLocal": {
+    "message": "Use Local only for both"
+  },
+  "bothAssets": {
+    "message": "Load repository assets for both"
+  },
+  "localPair": {
+    "message": "External files are off."
+  },
+  "stylesOff": {
+    "message": "Repository styles are off."
+  },
+  "emptyStatic": {
+    "message": "No static text or media detected. Scripts are off."
+  },
+  "inspectScript": {
+    "message": "Review script permissions"
+  },
+  "access": {
+    "message": "GitHub denied access"
+  },
+  "limitsHint": {
+    "message": "Limits: 48 files, 12 MiB total, 4 MiB per file and 512 KiB per stylesheet."
+  },
+  "verifyAccess": {
+    "message": "Check access on GitHub"
+  },
+  "assetBytes": {
+    "message": "Loaded file contents"
+  },
+  "byteHint": {
+    "message": "Reference lists compare paths only. Load repository assets on both sides to compare bytes."
+  },
+  "equalBytes": {
+    "message": "Identical bytes"
+  },
+  "differentBytes": {
+    "message": "Bytes differ"
+  },
+  "notCompared": {
+    "message": "Not compared"
+  },
+  "incompleteAssets": {
+    "message": "Partial comparison: some files could not be loaded."
+  },
+  "sectionChanges": {
+    "message": "Section changes"
+  },
+  "ignoreSpace": {
+    "message": "Ignore whitespace differences"
+  },
+  "intro": {
+    "message": "Before the first heading"
+  },
+  "partialText": {
+    "message": "Some content was truncated."
+  },
+  "block_p": {
+    "message": "Paragraph"
+  },
+  "block_a": {
+    "message": "Link"
+  },
+  "block_img": {
+    "message": "Image"
+  },
+  "block_tr": {
+    "message": "Row"
+  },
+  "reviewAlone": {
+    "message": "Review this file alone"
+  },
+  "queryHidden": {
+    "message": "query hidden"
+  },
+  "staticScope": {
+    "message": "Original source blocks, not live script output. Query values are hidden."
+  },
+  "block_heading": {
+    "message": "Heading"
+  },
+  "block_li": {
+    "message": "List item"
+  },
+  "block_dt": {
+    "message": "Term"
+  },
+  "block_dd": {
+    "message": "Definition"
+  },
+  "block_pre": {
+    "message": "Preformatted"
+  },
+  "block_blockquote": {
+    "message": "Quote"
+  },
+  "block_figcaption": {
+    "message": "Figure caption"
+  },
+  "block_caption": {
+    "message": "Caption"
+  },
+  "block_div": {
+    "message": "Text"
+  }
+}

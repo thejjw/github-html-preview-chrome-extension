@@ -1,60 +1,143 @@
 // SPDX-License-Identifier: zlib-acknowledgement
 // Copyright (c) 2026 Jaewoo Jeon (@thejjw)
+importScripts('lib/core.js', 'lib/review.js', 'lib/raw-mime-rules.js');
+const core = GitHubHtmlPreview;
+const rules = GitHubRawMimeRules.createManager(chrome.declarativeNetRequest);
+const previewUrl = chrome.runtime.getURL('preview.html');
+const session = chrome.storage.session;
+const key = tabId => 'preview:' + tabId;
+const msg = name => chrome.i18n.getMessage(name);
 
-importScripts("lib/core.js", "lib/raw-mime-rules.js");
-
-const PREVIEW_PREFIX = "preview:";
-const rawMimeRules = GitHubRawMimeRules.createManager(chrome.declarativeNetRequest);
-
-/** Validate, store, and open a single-use preview. */
-async function openPreview(message, sender) {
-  const payload = GitHubHtmlPreview.validateOpenMessage(message, sender.url);
-  if (!payload) {
-    // Log only metadata for troubleshooting; repository HTML must never reach extension logs.
-    console.warn("Rejected OPEN_PREVIEW", {
-      senderUrl: sender.url,
-      sourceUrl: message?.payload?.sourceUrl,
-      filename: message?.payload?.filename,
-      htmlCharacters: typeof message?.payload?.html === "string" ? message.payload.html.length : null,
-      createdAt: message?.payload?.createdAt,
+// Tab creation, navigation notifications and late saves can arrive out of order.
+let pending = Promise.resolve();
+function queue(operation) {
+  const result = pending.then(operation);
+  pending = result.catch(() => {});
+  return result;
+}
+// SESSION and navigation callbacks queue behind this operation until the tab is bound.
+async function openPreview(value, origin, before, files = [], revision = '', base = '', headRepo = '') {
+  const page = core.parseBlobUrl(value);
+  if (!page || !origin) throw Error('unavailable');
+  const { reuse } = await chrome.storage.local.get('reuse');
+  let tab;
+  if (reuse && !new URL(value).hash.startsWith('#htmlpreview')) {
+    const records = await session.get(null);
+    for (const [name, record] of Object.entries(records)) {
+      if (!name.startsWith('preview:') || record.dirty || record.windowId !== origin.windowId) continue;
+      const id = Number(name.slice(8));
+      const current = await chrome.tabs.get(id).catch(() => null);
+      if (current?.url === previewUrl + '?id=' + record.id && !current.pendingUrl && current.windowId === origin.windowId) {
+        tab = current;
+        break;
+      }
+    }
+  }
+  const fresh = !tab;
+  const id = crypto.randomUUID(), url = previewUrl + '?id=' + id;
+  tab ||= await chrome.tabs.create({ windowId: origin.windowId, url, active: true });
+  const name = key(tab.id);
+  const old = !fresh && (await session.get(name))[name];
+  try {
+    const context = review.context(value);
+    const queue = files.slice(0, 100).flatMap(item => {
+      const file = core.parseBlobUrl(item.url), base = core.parseBlobUrl(item.before);
+      if (!review.pinned(file) || file.gist || item.url.length > 2048) return [];
+      return [{ url: file.base + '/blob/' + core.encodePath(file.target), before: review.pinned(base) && !base.gist ? base.sourceUrl : '',
+        change: ['added', 'deleted', 'renamed', 'modified'].includes(item.change) ? item.change : '' }];
     });
-    throw new Error("Invalid preview request. Reload the extension and GitHub page, then try again.");
+    const pr = origin.url?.match(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=\/|$)/)?.[0];
+    await session.set({ [name]: { id, windowId: tab.windowId, origin: origin.id, source: page.sourceUrl,
+      before: context ? '' : core.parseBlobUrl(before)?.sourceUrl || '', context, files: queue, pr: pr || '',
+      base: core.SHA.test(base) ? base : '',
+      headRepo: /^[\w.-]+\/[\w.-]+$/.test(headRepo) ? headRepo : '',
+      revision: pr && /\/pull\/\d+\/(?:files|changes)$/.test(new URL(origin.url).pathname) &&
+        core.SHA.test(revision) ? revision : '' } });
+    if (!fresh) await chrome.tabs.update(tab.id, { url, active: true });
+  } catch (error) {
+    if (old) await session.set({ [name]: old });
+    else await session.remove(name);
+    if (fresh) await chrome.tabs.remove(tab.id).catch(() => {});
+    throw error;
   }
-  const id = crypto.randomUUID();
-  await chrome.storage.session.set({ [`${PREVIEW_PREFIX}${id}`]: payload });
-  await chrome.tabs.create({ url: chrome.runtime.getURL(`preview.html?id=${encodeURIComponent(id)}`) });
 }
 
-/** Return and immediately remove a preview payload. */
-async function takePreview(message, sender) {
-  if (sender.url?.split("?")[0] !== chrome.runtime.getURL("preview.html") || !/^[0-9a-f-]{36}$/i.test(message.id || "")) return null;
-  const key = `${PREVIEW_PREFIX}${message.id}`;
-  const result = await chrome.storage.session.get(key);
-  await chrome.storage.session.remove(key);
-  return result[key] || null;
-}
-
-/** Enable or disable GitHub Raw MIME correction for the sending preview tab. */
-async function setRawMimeRules(message, sender) {
-  const tabId = GitHubRawMimeRules.previewTabId(sender, chrome.runtime.getURL("preview.html"));
-  if (tabId === null) throw new Error("Invalid preview rule request.");
-  const enabled = message.type === "ENABLE_RAW_MIME_RULES";
-  if (enabled && !await chrome.permissions.contains({ origins: [GitHubRawMimeRules.RAW_ORIGIN] })) {
-    throw new Error("GitHub Raw access has not been granted.");
+/** Only a bound extension preview may access its session metadata or Raw rules. */
+async function handle(message, sender) {
+  if (message.type === 'OPEN' && sender.frameId === 0 && sender.url?.startsWith('https://github.com/')) {
+    return openPreview(message.url, sender.tab, message.before, message.files, message.revision, message.base, message.headRepo);
   }
-  await rawMimeRules.setEnabled(tabId, enabled);
-  return { enabled };
+  const tabId = GitHubRawMimeRules.previewTabId(sender, previewUrl);
+  if (tabId === null || sender.frameId !== 0) throw Error('expired');
+  const name = key(tabId), record = (await session.get(name))[name];
+  if (!record || sender.url !== previewUrl + '?id=' + record.id) throw Error('expired');
+  if (message.type === 'SESSION') {
+    await rules.setEnabled(tabId, false);
+    if (record.dirty) await protectDraft(tabId, record, false);
+    return record;
+  }
+  if (message.type === 'DRAFT') {
+    await protectDraft(tabId, record, Boolean(message.dirty));
+    return;
+  }
+  if (message.type === 'SAVE') {
+    const source = core.parseBlobUrl(message.source), pinned = core.parseBlobUrl(message.pinned);
+    if (!source || !pinned) throw Error('unavailable');
+    const context = source.sourceUrl === record.source && !message.before ? record.context : null;
+    await session.set({ [name]: { ...record, context, source: source.sourceUrl, pinned: pinned.sourceUrl,
+      before: core.parseBlobUrl(message.before)?.sourceUrl || '' } });
+  } else if (message.type === 'RULES') {
+    if (message.enabled && !await chrome.permissions.contains({ origins: [GitHubRawMimeRules.RAW_ORIGIN] })) throw Error('permission');
+    await rules.setEnabled(tabId, Boolean(message.enabled));
+  }
 }
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  const operation = message?.type === "OPEN_PREVIEW" ? openPreview(message, sender)
-    : message?.type === "TAKE_PREVIEW" ? takePreview(message, sender)
-      : message?.type === "ENABLE_RAW_MIME_RULES" || message?.type === "DISABLE_RAW_MIME_RULES" ? setRawMimeRules(message, sender)
-      : Promise.resolve(null);
-  operation.then((value) => sendResponse({ ok: true, value }), (error) => sendResponse({ ok: false, error: error.message }));
+// Only undo a discard preference this preview actually changed.
+async function protectDraft(id, record, dirty) {
+  if (dirty === !!record.dirty) return;
+  const restoreDiscard = dirty && (await chrome.tabs.get(id)).autoDiscardable === true;
+  if (restoreDiscard || record.restoreDiscard) await chrome.tabs.update(id, { autoDiscardable: !dirty });
+  try {
+    await session.set({ [key(id)]: { ...record, dirty, restoreDiscard } });
+  } catch (error) {
+    if (restoreDiscard || record.restoreDiscard) await chrome.tabs.update(id, { autoDiscardable: dirty });
+    throw error;
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  queue(() => handle(message, sender)).then(value => reply({ ok: true, value }), () => reply({ ok: false }));
   return true;
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => {
-  rawMimeRules.setEnabled(tabId, false).catch((error) => console.warn("Failed to remove GitHub Raw MIME rules", error));
+// A tab ID survives top-level navigations, unlike the user's opt-in.
+async function cleanup(id, closed) {
+  const name = key(id), record = (await session.get(name))[name];
+  if (!record) return;
+  const tab = !closed && await chrome.tabs.get(id).catch(() => null);
+  const expected = previewUrl + '?id=' + record.id;
+  if (!tab || (tab.pendingUrl || tab.url) !== expected) {
+    if (tab && record.restoreDiscard) await chrome.tabs.update(id, { autoDiscardable: true }).catch(() => {});
+    await session.remove(name);
+    await rules.setEnabled(id, false);
+  }
+}
+chrome.tabs.onRemoved.addListener(id => queue(() => cleanup(id, true)));
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (change.status === 'loading') queue(() => cleanup(id, false));
 });
+chrome.permissions.onRemoved.addListener(({ origins }) => {
+  if (origins?.includes(GitHubRawMimeRules.RAW_ORIGIN)) queue(() => rules.clear());
+});
+chrome.runtime.onInstalled.addListener(async () => {
+  await chrome.contextMenus.removeAll();
+  chrome.contextMenus.create({ id: 'file', title: msg('preview'), contexts: ['link'],
+    targetUrlPatterns: ['https://github.com/*/*/blob/*', 'https://gist.github.com/*/*'] });
+  chrome.contextMenus.create({ id: 'gist', title: msg('preview'), contexts: ['page'], documentUrlPatterns: ['https://gist.github.com/*'] });
+});
+function launch(tab, url) {
+  queue(() => openPreview(url, tab)).catch(() => chrome.action.setBadgeText({ tabId: tab.id, text: '!' }));
+}
+chrome.contextMenus.onClicked.addListener((info, tab) => launch(tab, info.linkUrl || info.pageUrl));
+chrome.commands.onCommand.addListener((command, tab) => { if (command === 'preview' && tab) launch(tab, tab.url); });
+chrome.action.onClicked.addListener(tab => launch(tab, tab.url));

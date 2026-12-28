@@ -1,6 +1,13 @@
 {
   "name": "github-local-html-preview",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
-  "scripts": { "test": "node --test" }
+  "scripts": {
+    "browser:install": "playwright-core install chromium",
+    "pretest": "powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tools/package.ps1",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
 }

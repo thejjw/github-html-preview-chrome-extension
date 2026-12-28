@@ -1,23 +1,70 @@
 {
   "manifest_version": 3,
   "name": "GitHub Local HTML Preview",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Preview GitHub HTML locally, including private repositories you can already access.",
   "author": "@thejjw",
   "minimum_chrome_version": "112",
-  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
-  "host_permissions": ["https://github.com/*"],
-  "optional_host_permissions": ["https://raw.githubusercontent.com/*"],
-  "background": { "service_worker": "background.js" },
-  "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'",
-    "sandbox": "sandbox allow-scripts; default-src 'self' data: blob: https: http:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https: http: data: blob:; connect-src *; style-src 'self' 'unsafe-inline' https:; img-src https: data: blob:; font-src https: data: blob:; media-src https: data: blob:; frame-src 'self' data: blob:"
+  "permissions": [
+    "storage",
+    "declarativeNetRequestWithHostAccess",
+    "contextMenus",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://github.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://raw.githubusercontent.com/*",
+    "https://gist.github.com/*",
+    "https://gist.githubusercontent.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
   },
-  "content_scripts": [{
-    "matches": ["https://github.com/*"],
-    "js": ["lib/core.js", "content.js"],
-    "run_at": "document_idle"
-  }],
-  "sandbox": { "pages": ["sandbox.html"] },
-  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; object-src 'none'; connect-src 'self' https://github.com https://raw.githubusercontent.com https://gist.github.com https://gist.githubusercontent.com",
+    "sandbox": "sandbox allow-scripts; default-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https: data: blob:; connect-src * data: blob:; style-src 'self' 'unsafe-inline' data: https:; img-src https: data: blob:; font-src https: data: blob:; media-src https: data: blob:; frame-src 'self' data: blob:"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://github.com/*"
+      ],
+      "js": [
+        "lib/core.js",
+        "lib/messages.js",
+        "lib/review.js",
+        "lib/diff.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "sandbox": {
+    "pages": [
+      "sandbox.html",
+      "active.html"
+    ]
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "__MSG_preview__"
+  },
+  "commands": {
+    "preview": {
+      "description": "__MSG_preview__"
+    }
+  },
+  "default_locale": "en",
+  "incognito": "split",
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
 }
