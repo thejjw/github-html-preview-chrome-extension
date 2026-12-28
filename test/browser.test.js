@@ -19,7 +19,7 @@ const xhtml = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Next</tit
 
 function blob(url, latest) {
   const [ref, ...parts] = new URL(url).pathname.split('/blob/').at(-1).split('/');
-  const file = parts.join('/'), revision = ref === 'main' ? latest : ref;
+  const file = decodeURIComponent(parts.join('/')), revision = ref === 'main' ? latest : ref;
   const document = file.endsWith('.xhtml') ? xhtml : file.endsWith('styled.html')
     ? '<link rel="stylesheet" href="/style.css"><h1>Styled</h1><script>document.querySelector("h1").remove()</script>'
     : html.replace('Report', file.startsWith('other/') ? 'Other page' : revision === old ? 'Original' : 'Report');
@@ -38,7 +38,7 @@ async function mode(page, value) {
 }
 
 function body(page, index = 0) {
-  return page.locator('section').nth(index).frameLocator('iframe').frameLocator('iframe');
+  return page.locator('section[data-pane="' + index + '"]').frameLocator('iframe').frameLocator('iframe');
 }
 
 async function open(ctx, tab) {
@@ -82,7 +82,8 @@ async function setup(t, pregranted = false) {
     if (url === root + '/pull/1/files') return route.fulfill({ contentType: 'text/html', body:
       '<details-menu src="/sample/demo/pull/1/show_toc?sha1=' + old + '&amp;sha2=' + sha + '"></details-menu>' +
       '<div class="js-file"><div class="file-header" data-path="docs/index.html"><a href="' + root + '/blob/' + sha + '/docs/index.html">View file</a></div></div>' +
-      '<div class="js-file"><div class="file-header" data-path="next.xhtml" data-file-added="true"><a href="' + root + '/blob/' + sha + '/next.xhtml">View file</a></div></div>' });
+      '<div class="js-file"><div class="file-header" data-path="next.xhtml" data-file-deleted="false"><a href="' + root + '/blob/' + sha + '/next.xhtml">View file</a></div>' +
+      '<table><tr><td class="blob-num-hunk"></td><td class="blob-num-hunk"></td><td class="blob-code-hunk">@@ -0,0 +1,19 @@</td></tr></table></div>' });
     return route.abort();
   });
   return { ctx, tab: await ctx.newPage(), requests, advance: () => { latest = old; }, deny: value => { denied = value; } };
@@ -118,17 +119,21 @@ test('packaged Chromium preview: pinned files, modes, navigation, comparison and
   await mode(page, 'local');
   await body(page).getByText('Report').waitFor();
   await page.selectOption('#pages', 'next.xhtml');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await body(page).getByRole('heading', { name: 'Next' }).waitFor();
   await page.click('#back');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await body(page).getByText('Report').waitFor();
   advance();
   await page.reload();
   await body(page).getByText('Report').waitFor();
   await page.click('#latest');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await body(page).getByText('Original').waitFor();
   await page.click('#compare');
   await page.fill('#other', sha);
   await page.press('#other', 'Enter');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await body(page, 0).getByText('Report').waitFor();
   await body(page, 1).getByText('Original').waitFor();
   if (process.env.PREVIEW_SHOTS) await page.screenshot({ path: path.join(process.env.PREVIEW_SHOTS, 'desktop.png') });
@@ -152,10 +157,17 @@ test('packaged Chromium preview: pinned files, modes, navigation, comparison and
   await page.waitForSelector('#prCheck:enabled');
   assert.match(await page.innerText('#prStatus'), /aaaaaaaa → bbbbbbbb/);
   assert.equal(await page.getAttribute('#source', 'href'), source.replace('main', sha));
+  await ctx.route(root + '/compare/' + old + '...' + sha + '.diff', route => route.fulfill({ contentType: 'text/plain', body:
+    'diff --git a/empty.html b/empty.html\nnew file mode 100644\nindex 0..1\ndiff --git a/new.html b/new.html\n--- /dev/null\n+++ b/new.html\n@@ -0,0 +1 @@\n+new\n' }));
+  await page.click('#discover');
+  await page.waitForSelector('#discover:enabled');
+  assert.equal(await page.locator('#queue option').count(), 4);
   await page.click('#next');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await body(page).getByRole('heading', { name: 'Next' }).waitFor();
   assert.equal(await page.locator('section').count(), 1);
   await page.click('#prev');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await body(page, 1).getByText('Report').waitFor();
   await page.goto('about:blank');
   await worker.evaluate(async () => {
@@ -176,8 +188,15 @@ test('failed refresh preserves running panes; comparisons, sections and notes fo
   await page.fill('#other', old);
   deny(old);
   await page.press('#other', 'Enter');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await page.waitForSelector('#retry:visible');
+  assert.equal(await page.inputValue('#other'), old);
+  assert.equal(await page.locator('section').count(), 1);
+  await page.click('#cancel');
   deny('');
+  await page.click('#retry');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
+  await page.waitForSelector('#beforeMode:enabled');
   await page.reload();
   await body(page, 0).getByText('Original').waitFor();
   await body(page, 1).getByText('Report').waitFor();
@@ -187,11 +206,13 @@ test('failed refresh preserves running panes; comparisons, sections and notes fo
   await body(page, 1).getByText('Interactive').waitFor();
   deny('main');
   await page.click('#latest');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await page.waitForSelector('#retry:visible');
   await body(page, 1).getByText('Interactive').waitFor();
   assert.equal(await page.inputValue('#mode'), 'active');
   deny('');
   await page.click('#retry');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await body(page, 1).getByText('Report').waitFor();
   await page.click('#tools');
   await page.fill('#filter', 'Results');
@@ -216,23 +237,25 @@ test('failed refresh preserves running panes; comparisons, sections and notes fo
   for (const value of [sha, old, 'Check colors', 'px']) assert.ok(summary.includes(value));
   await page.selectOption('#layout', 'flip');
   await page.click('#swap');
-  assert.ok(await page.locator('section').last().evaluate(node => node.inert));
+  assert.ok(await page.locator('section[data-pane="1"]').evaluate(node => node.inert));
   await page.selectOption('#layout', 'overlay');
   await page.locator('#opacity').fill('35');
-  assert.equal(await page.locator('section').last().evaluate(node => node.style.opacity), '0.35');
+  assert.equal(await page.locator('section[data-pane="1"]').evaluate(node => node.style.opacity), '0.35');
   assert.equal(await original.textContent(), 'Original');
   await page.fill('#height', '3000');
   await page.press('#height', 'Tab');
-  await page.locator('section').last().evaluate(node => { node.scrollTop = 280; });
-  await page.waitForFunction(() => document.querySelector('section').scrollTop === 280);
+  await page.locator('section[data-pane="1"]').evaluate(node => { node.scrollTop = 280; });
+  await page.waitForFunction(() => document.querySelector('section[data-pane="0"]').scrollTop === 280);
   await page.fill('#height', '');
   await page.press('#height', 'Tab');
   await page.selectOption('#layout', 'split');
   await page.selectOption('#tool', 'outline');
   await page.selectOption('#pages', 'next.xhtml');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await body(page, 1).getByRole('heading', { name: 'Next' }).waitFor();
   await jump();
   await page.click('#back');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await body(page, 0).getByText('Original').waitFor();
   await body(page, 1).getByText('Report').waitFor();
 });
@@ -250,6 +273,7 @@ test('stopping a pinned refresh after the branch moves retries the commit, not t
   await page.click('#stop');
   await route.abort();
   await page.click('#retry');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await body(page).getByRole('heading', { name: 'Report' }).waitFor();
   assert.equal(await page.locator('#source').getAttribute('href'), source.replace('main', sha));
 });
@@ -305,6 +329,120 @@ test('shared comparisons require a click; presentation controls never grant trus
   assert.equal(await options.locator('.preset').count(), 0);
 });
 
+test('isolates drafts across pinned documents, protects reused tabs and lets reviewers stop scripts', async t => {
+  const { ctx, tab } = await setup(t);
+  await tab.goto(source);
+  const page = await open(ctx, tab);
+  await page.click('summary');
+  await page.check('#reuse');
+  await page.click('#tools');
+  await page.selectOption('#tool', 'summary');
+  await page.fill('#notes', 'Private draft');
+  await page.check('#checked');
+  await page.selectOption('#pages', 'next.xhtml');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
+  await body(page).getByRole('heading', { name: 'Next' }).waitFor();
+  assert.equal(await page.inputValue('#notes'), '');
+  await page.fill('#notes', 'Another note');
+  await page.click('#back');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
+  await body(page).getByText('Report').waitFor();
+  assert.equal(await page.inputValue('#notes'), 'Private draft');
+  assert.ok(await page.isChecked('#checked'));
+  assert.ok(await page.isVisible('#forward'));
+  const state = await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.session.get(null));
+  assert.equal(Object.values(state)[0].dirty, true);
+  assert.doesNotMatch(JSON.stringify(state), /Private draft|Another note/);
+  await page.click('#forward');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
+  await body(page).getByRole('heading', { name: 'Next' }).waitFor();
+  await page.click('#back');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
+  await body(page).getByRole('heading', { name: 'Report' }).waitFor();
+  const extra = await open(ctx, tab);
+  assert.notEqual(page.url(), extra.url());
+  await page.bringToFront();
+  await page.selectOption('#mode', 'active');
+  assert.match(await page.innerText('#question'), /sample\/demo/);
+  await page.click('button[value=ok]');
+  await page.waitForSelector('#mode:enabled');
+  await body(page).getByText('Interactive').waitFor();
+  await page.click('#stopAll');
+  await page.waitForSelector('#mode:enabled');
+  await body(page).getByText('Report').waitFor();
+  await page.click('summary');
+  await page.click('#clearReview');
+  await page.click('button[value=ok]');
+  await page.waitForSelector('#mode:enabled');
+  assert.equal(await page.inputValue('#notes'), '');
+  assert.equal(await page.locator('#drafts option').count(), 1);
+});
+
+test('site paths, health, breakpoints, navigation and accessible resize controls', async t => {
+  const { ctx, tab } = await setup(t);
+  const fixture = '<base href="sub/"><style>@media (min-width:768px){h1{color:red}}</style>' +
+    '<h1>Report</h1><h3>Detail</h3><a href="#gone">missing</a><img src="/product/img.png">' +
+    '<a href="chapter.html#end">Chapter</a><a href="/product/guide/">Guide</a><b id="x"></b><i id="x"></i>';
+  await ctx.route(source, route => route.fulfill({ contentType: 'text/html', body: blob(source, sha).replace(
+    JSON.stringify(html).replaceAll('<','\\u003c'), JSON.stringify(fixture).replaceAll('<','\\u003c')) }));
+  await tab.goto(source);
+  const page = await open(ctx, tab);
+  await page.click('summary');
+  await page.click('#site');
+  await page.selectOption('#root','docs/');
+  await page.fill('#prefix','/product/');
+  await page.click('#paths .primary');
+  await page.waitForSelector('#siteStatus');
+  assert.match(await page.locator('#announce').innerText(), /sample\/demo \/ docs\/index.html/);
+  assert.match(await page.innerText('#pages'), /docs\/guide\/index.html/);
+  assert.match(await page.innerText('#pages'), /docs\/sub\/chapter.html#end/);
+  await page.click('#tools');
+  await page.selectOption('#tool','health');
+  const health = await page.innerText('#health');
+  for (const issue of ['Duplicate IDs','Unresolved local anchors','Skipped heading','without alt']) assert.ok(health.includes(issue), health);
+  await page.selectOption('#tool','breakpoints');
+  await page.getByRole('button', { name: '768 px', exact: true }).click();
+  assert.equal(await page.inputValue('#width'), '768');
+  const slider = page.getByRole('slider', { name: /Resize/i });
+  await slider.focus();
+  assert.equal(await slider.getAttribute('aria-valuenow'), '768');
+  await page.locator('.grip').press('ArrowRight');
+  assert.equal(await page.inputValue('#custom'), '769');
+  await page.getByText('Compare adjacent widths').click();
+  await page.waitForFunction(() => document.querySelector('#second').value === '769');
+  assert.equal(await page.inputValue('#custom'), '767');
+  await page.click('#collapse');
+  assert.ok(await page.isHidden('#sizing'));
+  await page.press('#collapse', 'Enter');
+  assert.ok(await page.isVisible('#sizing'));
+  await page.keyboard.press('Alt+KeyR');
+  assert.ok(await page.isVisible('#resourceFilter'));
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'tools');
+  await page.keyboard.press('Alt+KeyO');
+  await page.selectOption('#tool', 'breakpoints');
+  if (process.env.PREVIEW_SHOTS) {
+    await page.screenshot({ path: path.join(process.env.PREVIEW_SHOTS, 'review.png') });
+    fs.writeFileSync(path.join(process.env.PREVIEW_SHOTS, 'accessibility.txt'), await page.locator('body').ariaSnapshot());
+  }
+});
+
+test('react diff rows can load late or disappear without forgetting discovered files', async t => {
+  const { ctx, tab } = await setup(t);
+  const revision = 'c'.repeat(64), url = root + '/pull/17/changes';
+  await ctx.route(url, route => route.fulfill({ contentType: 'text/html', body:
+    '<details-menu src="/sample/demo/pull/17/show_toc?sha1=' + old + '&amp;sha2=' + revision + '"></details-menu>' +
+    '<div data-file-path="one.html"><div data-testid="diff-file-header"><a href="' + root + '/blob/' + revision + '/one.html">View file</a></div></div>' +
+    '<button onclick="document.querySelector(\'[data-file-path]\').remove();document.querySelector(\'template\').after(document.querySelector(\'template\').content)">Next row</button>' +
+    '<template><div data-file-path="file+@.html" data-change-type="renamed" data-old-path="old.html"><div data-testid="diff-file-header"></div></div></template>' }));
+  await tab.goto(url);
+  await tab.waitForSelector('[data-local-html-preview]');
+  await tab.getByText('Next row').click();
+  const page = await open(ctx, tab);
+  assert.equal(await page.locator('#queue option').count(), 3);
+  assert.match(await page.getAttribute('#source','href'), /file%2B%40\.html/);
+  assert.match(await page.getAttribute('#previousSource','href'), /old\.html/);
+});
 test('pre-granted host fixture loads pinned styles without scripts and resolves Gist revision', async t => {
   const { ctx, tab, requests } = await setup(t, true);
   await tab.goto(root + '/blob/main/docs/styled.html');
@@ -336,7 +474,15 @@ test('pre-granted host fixture loads pinned styles without scripts and resolves 
   await page.click('#reload');
   await page.waitForSelector('#mode:enabled');
   assert.deepEqual(await page.locator('.band select').evaluateAll(nodes => nodes.map(n => n.value)), ['repo','repo']);
+  assert.equal(requests.filter(url => url.startsWith(raw)).length, 1);
   await page.click('#dual');
+  await page.click('.resources');
+  assert.match(await page.innerText('#resourcesList'), /Reused/);
+  await page.click('#close');
+  await page.click('summary');
+  await page.click('#freshLoad');
+  await page.waitForSelector('#mode:enabled');
+  assert.equal(requests.filter(url => url.startsWith(raw)).length, 2);
   await mode(page, 'active');
   await page.waitForSelector('#mode:enabled');
   const rules = () => ctx.serviceWorkers()[0].evaluate(() => chrome.declarativeNetRequest.getSessionRules());
@@ -347,6 +493,7 @@ test('pre-granted host fixture loads pinned styles without scripts and resolves 
   await page.click('#compare');
   await page.fill('#other', 'https://gist.github.com/sample/abcd1234');
   await page.press('#other', 'Enter');
+  await page.waitForSelector('#mode:enabled, #retry:visible');
   await page.waitForSelector('#mode:enabled');
   assert.equal(await page.locator('section').count(), 2, JSON.stringify([requests, await page.locator('aside').innerText()]));
   await body(page).getByText('Gist').waitFor();
