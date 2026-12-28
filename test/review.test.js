@@ -52,6 +52,25 @@ test('parallel cyclic imports terminate; common CSS and preferred fonts download
   assert.deepEqual(calls.sort(), ['a.css','b.css','font.woff2']);
 });
 
+test('idle downloads report timeout while user cancellation remains an abort', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const file = { sha, base: 'https://github.com/sample/demo' };
+  const original = global.fetch;
+  global.fetch = (_, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+  });
+  try {
+    const controller = new AbortController();
+    const read = assetReader(file, controller.signal, () => {});
+    const idle = assetReader(file, new AbortController().signal, () => {});
+    const stalled = assert.rejects(idle('idle.css', true), /timeout/);
+    const canceled = assert.rejects(read('cancel.css', true), { name: 'AbortError' });
+    controller.abort();
+    t.mock.timers.tick(20000);
+    await Promise.all([stalled, canceled]);
+  } finally { global.fetch = original; }
+});
+
 test('two panes share four slots, queued aborts never fetch, duplicate requests reuse bytes', async () => {
   const file = { sha, base: 'https://github.com/sample/demo', rawRoot: 'https://raw.githubusercontent.com/sample/demo/' + sha + '/' };
   const original = global.fetch, calls = [], release = [];

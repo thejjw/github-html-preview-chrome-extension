@@ -48,11 +48,15 @@
           remaining -= size;
           if (remaining < 0) throw Error('budget');
           progress(size, path);
-          timer = setTimeout(cancel, 20000);
+          timer = setTimeout(() => controller.abort(Error('timeout')), 20000);
         }
         try {
           charge(0);
           response = await download(request, controller.signal, css ? 512 * 1024 : 4 * 1024 * 1024, charge);
+        } catch (error) {
+          // A stalled response body may reject with AbortError instead of our timeout.
+          controller.signal.throwIfAborted();
+          throw error;
         } finally {
           clearTimeout(timer);
           signal.removeEventListener('abort', cancel);

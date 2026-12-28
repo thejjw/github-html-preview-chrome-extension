@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const t = preferences.message;
-  const allowed = new Set(['scriptsOff', 'blocked', 'unsupported', 'budget', 'redirect', 'missing', 'assetLarge', 'permission']);
+  const allowed = new Set(['scriptsOff', 'blocked', 'unsupported', 'budget', 'redirect', 'missing', 'assetLarge', 'permission', 'timeout']);
   const frames = new Map();
 
   /** Scope readiness and resource replies to one iframe lifetime. */
