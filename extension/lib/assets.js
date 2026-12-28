@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: zlib-acknowledgement
 // Copyright (c) 2026 Jaewoo Jeon (@thejjw)
-// This file runs only in the privileged preview, never inside repository HTML.
+// This module runs only in the privileged preview, never inside repository HTML.
 (() => {
   'use strict';
   const { encodePath, download, SHA } = GitHubHtmlPreview;
@@ -10,29 +10,57 @@
     woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf'
   };
 
-  /** A per-render budget; all paths are relative to one immutable repository. */
+  // One queue across both panes. Reserve work in discovery order; prioritize CSS.
+  const queue = [[], []];
+  let running = 0;
+  function pump() {
+    while (running < 4) {
+      const job = queue[0].shift() || queue[1].shift();
+      if (!job) return;
+      if (job.signal.aborted) { job.reject(job.signal.reason); continue; }
+      running++;
+      job.load().then(job.resolve, job.reject).finally(() => { running--; pump(); });
+    }
+  }
+
+  /** One immutable repository and bounded cache per render. Never cache rewritten CSS. */
   globalThis.assetReader = function (file, signal, progress) {
     const cache = new Map();
     let remaining = 12 * 1024 * 1024;
     return async function readAsset(path, css) {
+      signal.throwIfAborted();
       if (file.gist || !SHA.test(file.sha) || typeof path !== 'string' || path.length > 1024 ||
-          /[\\%?#\x00-\x1f]/.test(path) || path.split('/').some(s => !s || s === '..' || s === '.')) throw Error();
+          /[\\%?#\x00-\x1f]/.test(path) || path.split('/').some(s => !s || s === '..' || s === '.')) throw Error('unsupported');
       const ext = path.split('.').pop().toLowerCase();
-      if (!Object.hasOwn(types, ext) || (ext === 'css') !== css) throw Error();
+      if (!Object.hasOwn(types, ext) || (ext === 'css') !== css) throw Error('unsupported');
       if (cache.has(path)) return cache.get(path);
-      if (cache.size >= 48 || remaining <= 0) throw Error();
+      if (cache.size >= 48 || remaining <= 0) throw Error('budget');
       async function load() {
+        if (remaining <= 0) throw Error('budget');
         const encoded = encodePath(path);
         const request = file.base + '/raw/' + file.sha + '/' + encoded;
-        const { data, url, type } = await download(request, signal, css ? 512 * 1024 : 4 * 1024 * 1024,
-          size => {
-            remaining -= size;
-            if (remaining < 0) throw Error('large');
-            progress();
-          });
+        const controller = new AbortController();
+        const cancel = () => controller.abort();
+        signal.addEventListener('abort', cancel, { once: true });
+        let timer, response;
+        function charge(size) {
+          clearTimeout(timer);
+          remaining -= size;
+          if (remaining < 0) throw Error('budget');
+          progress(size, path);
+          timer = setTimeout(cancel, 20000);
+        }
+        try {
+          charge(0);
+          response = await download(request, controller.signal, css ? 512 * 1024 : 4 * 1024 * 1024, charge);
+        } finally {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', cancel);
+        }
+        const { data, url, type } = response;
         // Private Raw redirects can carry a temporary token. Never forward that URL.
-        if (decodeURIComponent(url.origin + url.pathname) !== decodeURIComponent(file.rawRoot + encoded) ||
-            /text\/html/i.test(type) || !data.size) throw Error();
+        if (decodeURIComponent(url.origin + url.pathname) !== decodeURIComponent(file.rawRoot + encoded)) throw Error('redirect');
+        if (/text\/html/i.test(type) || (!css && !data.size)) throw Error('missing');
         if (css) return data.text();
         const reader = new FileReader();
         return new Promise((resolve, reject) => {
@@ -41,7 +69,10 @@
           reader.readAsDataURL(data.slice(0, data.size, types[ext]));
         });
       }
-      const pending = load();
+      const pending = new Promise((resolve, reject) => {
+        queue[css ? 0 : 1].push({ load, signal, resolve, reject });
+        pump();
+      });
       cache.set(path, pending);
       return pending;
     };

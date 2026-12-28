@@ -14,6 +14,21 @@
 
   /** Walk CSS strings, comments, imports and URL functions without splitting on semicolons. */
   async function rewriteCss(text, resolve) {
+    // Modern Chrome prefers WOFF2. Keep alternate sources if that file fails.
+    if (resolve.repository) {
+      const fonts = /@font-face\s*\{[^{}]*\}/gi;
+      let result = '', start = 0;
+      for (const match of text.matchAll(fonts)) {
+        const rule = match[0];
+        const preferred = rule.match(/url\(\s*['"]?([^'")\s]+\.woff2(?:[?#][^'")\s]*)?)['"]?\s*\)/i);
+        if (!preferred || /data:/i.test(rule) || !relative(preferred[1], 'font.css')) continue;
+        const loaded = await resolve(preferred[1]);
+        if (!loaded) continue;
+        result += text.slice(start, match.index) + rule.replace(/(\bsrc\s*:)[^;}]+;?/gi, () => 'src:url("' + loaded + '") format("woff2");');
+        start = match.index + rule.length;
+      }
+      text = result + text.slice(start);
+    }
     const tokens = /\/\*[\s\S]*?\*\/|(@import\s*)?(?:url\(\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|((?:\\.|[^)'"\\])*))\s*\)|"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')/gi;
     let result = '', offset = 0;
     for (const match of text.matchAll(tokens)) {
@@ -43,13 +58,16 @@
   /** Limit both download fanout and expansion of repeated stylesheet imports. */
   function resources(file, mode, get, fail) {
     let characters = 32 * 1024 * 1024, references = 512;
-    const cache = new Map();
+    const downloads = new Map();
     function resolver(path, ancestors = []) {
-      return async (input, css = false) => {
+      const resolve = async (input, css = false) => {
         const value = input.trim();
         if (!value || /\.eot(?:[?#]|$)/i.test(value)) return '';
         if (/^(data:|blob:|#)/i.test(value)) return value;
-        if (mode === 'local') return '';
+        if (mode === 'local') {
+          fail(css ? 'css' : 'asset', value, 'blocked');
+          return '';
+        }
         const part = relative(value, path);
         if (mode === 'active') {
           if (part && file.rawRoot) return file.rawRoot + GitHubHtmlPreview.encodePath(part.path) + part.suffix;
@@ -59,25 +77,28 @@
           return '';
         }
         if (!part || file.gist || --references < 0 || ancestors.length >= 6 || ancestors.includes(part.path)) {
-          fail(css ? 'css' : 'asset', value);
+          fail(css ? 'css' : 'asset', value, part ? 'budget' : 'blocked');
           return '';
         }
         try {
           const key = (css ? 'css:' : 'asset:') + part.path;
-          if (!cache.has(key)) {
-            let data = await get(part.path, css);
-            if (css) {
-              const body = await rewriteCss(data, resolver(part.path, [...ancestors, part.path]));
-              data = 'data:text/css;charset=utf-8,' + encodeURIComponent(body);
-            }
-            cache.set(key, data);
+          // Two concurrent stylesheets may import each other. Memoize bytes only.
+          if (!downloads.has(key)) downloads.set(key, get(part.path, css));
+          let result = await downloads.get(key);
+          if (css) {
+            const body = await rewriteCss(result, resolver(part.path, [...ancestors, part.path]));
+            result = 'data:text/css;charset=utf-8,' + encodeURIComponent(body);
           }
-          const result = cache.get(key);
           characters -= result.length;
-          if (characters < 0) throw Error();
+          if (characters < 0) throw Error('budget');
           return result + part.hash;
-        } catch { fail(css ? 'css' : 'asset', part.path); return ''; }
+        } catch (error) {
+          fail(css ? 'css' : 'asset', part.path, error.message || 'missing');
+          return '';
+        }
       };
+      resolve.repository = mode === 'repo';
+      return resolve;
     }
     return resolver(file.path);
   }
