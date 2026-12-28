@@ -153,7 +153,11 @@
   const rules = views => worker('RULES', { enabled: views.some(v => v.raw) });
   // One staging lifetime per operation. Live frames stay attached, with their own permission state.
   function begin() {
-    pending?.abort();
+    if (pending) {
+      pending.abort();
+      // A staged Active frame can have installed tab-wide rules before it is visible.
+      rules(panes).catch(() => {});
+    }
     const op = new AbortController();
     pending = op;
     controls();
