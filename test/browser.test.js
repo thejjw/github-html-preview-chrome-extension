@@ -87,6 +87,10 @@ test('packaged Chromium preview: pinned files, modes, navigation, comparison and
   const { ctx, tab, requests, advance } = await setup(t);
   await tab.goto(source);
   const page = await open(ctx, tab);
+  const navigation = await ctx.newCDPSession(page);
+  const { entries } = await navigation.send('Page.getNavigationHistory');
+  assert.deepEqual(entries.map(entry => entry.url), [page.url()]);
+  await navigation.detach();
   const worker = ctx.serviceWorkers()[0];
   const state = () => worker.evaluate(() => chrome.storage.session.get(null));
   assert.equal(await body(page).locator('h1').textContent(), 'Report');

@@ -15,7 +15,7 @@ function queue(operation) {
   pending = result.catch(() => {});
   return result;
 }
-// Open with an empty document first: bind the record before preview.js can ask for it.
+// SESSION and navigation callbacks queue behind this operation until the tab is bound.
 async function openPreview(value, origin, before) {
   const page = core.parseBlobUrl(value);
   if (!page || !origin) throw Error('unavailable');
@@ -34,13 +34,14 @@ async function openPreview(value, origin, before) {
     }
   }
   const fresh = !tab;
-  tab ||= await chrome.tabs.create({ windowId: origin.windowId, url: 'about:blank', active: false });
-  const id = crypto.randomUUID(), name = key(tab.id);
+  const id = crypto.randomUUID(), url = previewUrl + '?id=' + id;
+  tab ||= await chrome.tabs.create({ windowId: origin.windowId, url, active: true });
+  const name = key(tab.id);
   const old = !fresh && (await session.get(name))[name];
   try {
     await session.set({ [name]: { id, windowId: tab.windowId, origin: origin.id, source: page.sourceUrl,
       before: core.parseBlobUrl(before)?.sourceUrl || '' } });
-    await chrome.tabs.update(tab.id, { url: previewUrl + '?id=' + id, active: true });
+    if (!fresh) await chrome.tabs.update(tab.id, { url, active: true });
   } catch (error) {
     if (old) await session.set({ [name]: old });
     else await session.remove(name);
