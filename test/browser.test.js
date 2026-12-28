@@ -293,6 +293,15 @@ test('shared comparisons require a click; presentation controls never grant trus
   await options.waitForSelector('html[lang=ko]');
   assert.equal(await options.inputValue('#width'), '414');
   if (process.env.PREVIEW_SHOTS) await options.screenshot({ path: path.join(process.env.PREVIEW_SHOTS, 'options.png') });
+  await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.set({
+    display: { width: -5, zoom: 600, presets: [null, { name: 'Broken', width: 42 }], layout: 'bad' }
+  }));
+  await options.reload();
+  await options.waitForSelector('html[lang=en][data-theme=system]');
+  assert.equal(await options.inputValue('#width'), '');
+  assert.equal(await options.inputValue('#zoom'), '100');
+  assert.equal(await options.inputValue('#layout'), 'split');
+  assert.equal(await options.locator('.preset').count(), 0);
 });
 
 test('pre-granted host fixture loads pinned styles without scripts and resolves Gist revision', async t => {
