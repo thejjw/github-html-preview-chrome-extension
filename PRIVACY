@@ -2,7 +2,9 @@ GitHub Local HTML Preview processes selected GitHub files locally. The extension
 
 Opening a preview (including a GitHub URL marked #htmlpreview), reloading, following a linked page or comparing files may retrieve source from GitHub using your current access. Chrome session storage holds source, comparison and pull request URLs, revision information, a bounded list of files found on the diff page, shared presentation hints and tab identifiers for open previews. Local storage remembers presentation preferences, named viewport sizes and tab reuse. The extension does not save HTML, downloaded assets, review notes or script consent in extension storage or sync them.
 
-The preview remembers the original pull request head in session storage. Checking for a changed revision contacts GitHub only when you request it.
+The preview remembers the original pull request head, comparison base and a flag indicating unfinished work in session storage. Checking for a changed revision or expanding the file list contacts GitHub only when requested. Expanding the file list downloads a bounded diff that can contain changes to non-HTML files. Its contents are not persisted.
+
+Draft text, review marks, navigation history and site mappings stay in the open preview's memory. The extension can reuse up to 16 MiB of successful static downloads in that tab while reviewing the same repository and revision in Repository assets mode. It clears the cache on permission removal, clearing the review, leaving that revision's Repository assets mode or unloading the preview. Combined review text is copied only on request. Sanitized diagnostics omit filenames, URLs and notes.
 
 Copying a preview link can disclose repository paths, revisions, layout, dimensions and a section identifier. The second URL on a shared link requires a click to load. A copied Markdown review includes links, display details and any notes you typed. These actions write to the clipboard; they do not publish a review or share access rights.
 
