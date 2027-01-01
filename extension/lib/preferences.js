@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const defaults = { width: 0, height: 0, zoom: 100, layout: 'split', outline: false,
-    diagnostics: true, debugLogging: true, compact: true, theme: 'system', language: 'system', presets: [] };
+    diagnostics: true, compact: true, theme: 'system', language: 'system', presets: [] };
   let dictionary;
   const message = key => dictionary?.[key]?.message || chrome.i18n.getMessage(key) || key;
   // Ignore unknown values from earlier versions rather than passing them into layout.
@@ -20,7 +20,6 @@
     prefs.outline = display.outline === true;
     prefs.compact = display.compact !== false;
     prefs.diagnostics = display.diagnostics !== false;
-    prefs.debugLogging = display.debugLogging !== false;
     if (Array.isArray(display.presets)) {
       prefs.presets = display.presets.filter(p => typeof p?.name === 'string' && p.name.trim() &&
         p.name.length <= 32 && size(p.width, 240) && (p.height === 0 || size(p.height, 200)))

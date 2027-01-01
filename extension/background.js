@@ -4,7 +4,6 @@ importScripts('lib/log.js', 'lib/core.js', 'lib/review.js', 'lib/raw-mime-rules.
 const core = GitHubHtmlPreview;
 const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
 const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
-globalThis.GHPreviewLog?.init();
 log('background.started');
 const rules = GitHubRawMimeRules.createManager(chrome.declarativeNetRequest);
 const previewUrl = chrome.runtime.getURL('preview.html');

@@ -3,13 +3,13 @@
 // Central structured logging. Events and metadata are allowlisted so raw URLs,
 // paths, repository data, errors, tokens and document contents are never written.
 (function (root, factory) {
-  const api = factory(root);
+  const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.GHPreviewLog = api;
-})(typeof globalThis === 'object' ? globalThis : this, function (root) {
+})(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
+  const DEBUG = true;
   const PREFIX = '[GHPreview]';
-  const MAX_BUFFERED = 64;
   const SAFE_CODES = new Set([
     'access', 'aborted', 'assetLarge', 'binary', 'blocked', 'budget', 'canceled', 'compareError',
     'copyError', 'empty', 'expired', 'failed', 'gist', 'incomplete', 'invalid', 'kept', 'large',
@@ -92,13 +92,6 @@
     dual: bool, compare: bool, partial: bool, changed: bool, clear: bool, remap: bool
   };
 
-  let enabled = false;
-  let initialized = false;
-  let explicit = null;
-  let listening = false;
-  let initPromise = null;
-  const buffered = [];
-
   function write(event, data) {
     if (Object.keys(data).length) console.info(PREFIX + ' ' + event, data);
     else console.info(PREFIX + ' ' + event);
@@ -133,63 +126,14 @@
     return 'unknown';
   }
 
-  function listen() {
-    if (listening) return;
-    const storage = root.chrome && root.chrome.storage;
-    if (!storage?.onChanged?.addListener) return;
-    listening = true;
-    storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local' || !changes || typeof changes !== 'object' || !Object.hasOwn(changes, 'display')) return;
-      const next = changes.display?.newValue;
-      setEnabled(!(next && typeof next === 'object' && next.debugLogging === false));
-    });
-  }
-
-  /** Load the persisted preference before releasing buffered startup events. */
-  function init() {
-    if (initPromise) return initPromise;
-    listen();
-    initPromise = (async () => {
-      let value = true;
-      try {
-        const storage = root.chrome && root.chrome.storage;
-        if (storage?.local?.get) {
-          const stored = await storage.local.get('display');
-          const display = stored?.display;
-          value = !(display && typeof display === 'object' && display.debugLogging === false);
-        }
-      } catch { value = false; }
-      initialized = true;
-      enabled = explicit === null ? value : explicit;
-      const pending = buffered.splice(0);
-      if (enabled) for (const [event, data] of pending) write(event, data);
-      return enabled;
-    })();
-    return initPromise;
-  }
-
-  /** Apply a live preference change to this context. */
-  function setEnabled(value) {
-    explicit = value !== false;
-    enabled = explicit;
-    if (!enabled) buffered.length = 0;
-  }
-
-  /** Emit a structured event if it is in the fixed catalog and logging is enabled. */
+  /** Emit a structured event when this build enables developer logging. */
   function log(event, meta) {
-    if (initialized && !enabled) return false;
+    if (!DEBUG) return false;
     const data = sanitize(event, meta);
     if (!data) return false;
-    if (!initialized) {
-      if (buffered.length < MAX_BUFFERED) buffered.push([event, data]);
-      return true;
-    }
     write(event, data);
     return true;
   }
 
-  return {
-    PREFIX, MAX_BUFFERED, EVENTS: Object.freeze(Object.keys(SCHEMA)),
-    init, setEnabled, isEnabled: () => enabled, log, code
-  };
+  return { PREFIX, EVENTS: Object.freeze(Object.keys(SCHEMA)), log, code };
 });

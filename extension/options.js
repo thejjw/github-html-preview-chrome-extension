@@ -5,8 +5,7 @@
   const el = id => document.getElementById(id), t = preferences.message;
   const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
   const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
-  globalThis.GHPreviewLog?.init();
-  const keys = ['language', 'theme', 'layout', 'width', 'height', 'zoom', 'reuse', 'outline', 'diagnostics', 'debugLogging', 'compact'];
+  const keys = ['language', 'theme', 'layout', 'width', 'height', 'zoom', 'reuse', 'outline', 'diagnostics', 'compact'];
   let presets;
   function list() {
     el('presets').replaceChildren(...presets.map(({ name, width, height }, i) => {
@@ -62,8 +61,6 @@
     }
     try {
       await chrome.storage.local.set({ display, reuse: el('reuse').checked });
-      // Apply the new logging preference here before writing the save event.
-      globalThis.GHPreviewLog?.setEnabled(display.debugLogging !== false);
       fill(await preferences.load());
       el('result').textContent = t('saved');
       log('preferences.save', { ok: true });

@@ -5,7 +5,6 @@
   const core = GitHubHtmlPreview, t = previewMessage;
   const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
   const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
-  globalThis.GHPreviewLog?.init();
   const marker = 'data-local-html-preview';
   let scheduled = false;
   let previous = '', shared = '';

@@ -395,9 +395,6 @@
   "diagnostics": {
     "message": "리소스 경고 표시"
   },
-  "debugLogging": {
-    "message": "콘솔에 디버그 로그 기록"
-  },
   "summary": {
     "message": "검토 요약"
   },

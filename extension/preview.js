@@ -5,7 +5,6 @@
   const core = GitHubHtmlPreview, t = preferences.message;
   const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
   const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
-  globalThis.GHPreviewLog?.init();
   const el = id => document.getElementById(id);
   const raw = { origins: ['https://raw.githubusercontent.com/*'] };
   const choice = el('choice'), form = choice.querySelector('form');
