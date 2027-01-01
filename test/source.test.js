@@ -1,12 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 function loadSource(response, calls) {
   const core = require('../extension/lib/core.js');
   global.GitHubHtmlPreview = core;
-  for (const name of ['review.js', 'source.js', 'log.js']) delete require.cache[require.resolve('../extension/lib/' + name)];
+  for (const name of ['review.js', 'source.js']) delete require.cache[require.resolve('../extension/lib/' + name)];
   require('../extension/lib/review.js');
-  global.GHPreviewLog = require('../extension/lib/log.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-log-'));
+  const file = path.join(dir, 'log.js');
+  fs.writeFileSync(file, fs.readFileSync(require.resolve('../extension/lib/log.js'), 'utf8')
+    .replace('const DEBUG = false;', 'const DEBUG = true;'));
+  global.GHPreviewLog = require(file);
   const original = console.info;
   console.info = (...args) => calls.push(args);
   const port = {
@@ -23,7 +30,8 @@ function loadSource(response, calls) {
     delete global.GHPreviewLog;
     delete global.GitHubHtmlPreview;
     delete global.previewSource;
-    for (const name of ['review.js', 'source.js', 'log.js']) delete require.cache[require.resolve('../extension/lib/' + name)];
+    for (const name of ['review.js', 'source.js']) delete require.cache[require.resolve('../extension/lib/' + name)];
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4 });
   };
   return { load: global.previewSource.load, cleanup };
 }

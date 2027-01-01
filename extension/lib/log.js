@@ -8,9 +8,10 @@
   else root.GHPreviewLog = api;
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
-  const DEBUG = true;
+  // Enable only in a disposable developer build.
+  const DEBUG = false;
   // Bump when changing shipped extension code so console logs identify the build.
-  const REVISION = 3;
+  const REVISION = 4;
   const PREFIX = '[GHPreview]';
   const SAFE_CODES = new Set([
     'access', 'aborted', 'assetLarge', 'binary', 'blocked', 'budget', 'canceled', 'compareError',

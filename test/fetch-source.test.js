@@ -1,7 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const core = require('../extension/lib/core.js');
-const log = require('../extension/lib/log.js');
 
 const sha = 'a'.repeat(40);
 const base = 'https://github.com/sample/demo';
@@ -32,10 +34,19 @@ function entry(line) {
   return { event: rest.slice(0, split), fields };
 }
 
+function enabledLog(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-log-'));
+  const file = path.join(dir, 'log.js');
+  fs.writeFileSync(file, fs.readFileSync(path.join(__dirname, '../extension/lib/log.js'), 'utf8')
+    .replace('const DEBUG = false;', 'const DEBUG = true;'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4 }));
+  return require(file);
+}
+
 function setup(t) {
   const state = { calls: [], lines: [], handler: null };
   const originalFetch = global.fetch, originalInfo = console.info, originalLog = global.GHPreviewLog;
-  global.GHPreviewLog = log;
+  global.GHPreviewLog = enabledLog(t);
   console.info = (...args) => state.lines.push(args[0]);
   global.fetch = async (url, options) => {
     state.calls.push({ url, options });

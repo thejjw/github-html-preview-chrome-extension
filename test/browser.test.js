@@ -101,7 +101,7 @@ async function workerLogs(worker) {
     .map(args => parseLog(args[0])).filter(Boolean);
 }
 
-async function setup(t, pregranted = false, debugOff = false) {
+async function setup(t, pregranted = false, debug = false) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'github-html-preview-'));
   const folder = path.join(temp, 'extension');
   fs.mkdirSync(folder);
@@ -116,10 +116,10 @@ async function setup(t, pregranted = false, debugOff = false) {
     delete config.optional_host_permissions;
     fs.writeFileSync(manifest, JSON.stringify(config));
   }
-  if (debugOff) {
+  if (debug) {
     const logFile = path.join(folder, 'lib', 'log.js');
     const source = fs.readFileSync(logFile, 'utf8');
-    fs.writeFileSync(logFile, source.replace('const DEBUG = true;', 'const DEBUG = false;'));
+    fs.writeFileSync(logFile, source.replace('const DEBUG = false;', 'const DEBUG = true;'));
   }
   const ctx = await chromium.launchPersistentContext(path.join(temp, 'profile'), {
     channel: 'chromium', headless: true, args: ['--lang=en-US', '--disable-extensions-except=' + folder, '--load-extension=' + folder]
@@ -689,8 +689,8 @@ test('pre-granted host fixture loads pinned styles without scripts and resolves 
   assert.equal(await page.locator('.band>a').first().getAttribute('href'), 'https://gist.github.com/sample/abcd1234/' + old + '#file-example-html');
 });
 
-test('debug logging defaults on with structured, privacy-safe events', async t => {
-  const { ctx, tab, deny } = await setup(t);
+test('enabled disposable copy logs structured, privacy-safe events', async t => {
+  const { ctx, tab, deny } = await setup(t, false, true);
   const logs = [];
   ctx.on('page', page => watchConsole(page, logs));
   watchConsole(tab, logs);
@@ -742,8 +742,8 @@ test('debug logging defaults on with structured, privacy-safe events', async t =
   }
 });
 
-test('developer debug logging ignores a stale stored preference', async t => {
-  const { ctx, tab } = await setup(t);
+test('enabled disposable copy ignores a stale stored preference', async t => {
+  const { ctx, tab } = await setup(t, false, true);
   const logs = [];
   ctx.on('page', page => watchConsole(page, logs));
   watchConsole(tab, logs);
@@ -769,13 +769,14 @@ test('developer debug logging ignores a stale stored preference', async t => {
   assert.equal(await options.isChecked('#diagnostics'), false);
 });
 
-test('developer debug logging can be disabled only by a build copy', async t => {
-  const { ctx, tab, deny } = await setup(t, false, true);
+test('shipping package stays silent across contexts, errors and stored preferences', async t => {
+  const { ctx, tab, deny } = await setup(t);
   const logs = [];
   ctx.on('page', page => watchConsole(page, logs));
   watchConsole(tab, logs);
   const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   await watchWorker(worker);
+  await worker.evaluate(() => chrome.storage.local.set({ display: { debugLogging: true } }));
   await tab.goto(source);
   const page = await open(ctx, tab);
   await page.waitForSelector('#mode:enabled');
@@ -790,6 +791,8 @@ test('developer debug logging can be disabled only by a build copy', async t => 
   watchConsole(options, logs);
   await options.goto(base + '/options.html');
   await options.waitForSelector('#settings:visible');
+  assert.equal(await options.locator('#debugLogging').count(), 0);
+  assert.equal(await options.isChecked('#diagnostics'), true);
   await options.click('.primary');
   await options.waitForFunction(() => document.getElementById('result').textContent.trim().length > 0);
   deny('main');
@@ -799,10 +802,11 @@ test('developer debug logging can be disabled only by a build copy', async t => 
   await page.waitForTimeout(200);
   assert.deepEqual(await readLogs(logs), []);
   assert.deepEqual(await workerLogs(worker), []);
+  assert.deepEqual(await worker.evaluate(() => globalThis.__ghLogs || []), []);
 });
 
 test('directory listing source failure logs one privacy-safe diagnosis in preview', async t => {
-  const { ctx, tab } = await setup(t);
+  const { ctx, tab } = await setup(t, false, true);
   const listing = root + '/tree/main/docs';
   const target = root + '/blob/main/docs/index.html';
   const layoutUrl = root + '/_layout/main/docs/index.html';
@@ -858,12 +862,7 @@ test('directory listing missing payload recovers from plain response and renders
   await body(page).getByText('Recovered').waitFor();
   assert.deepEqual(seen, ['layout', 'blob', 'plain']);
   assert.equal(await page.getAttribute('#source', 'href'), target.replace('main', sha));
-  const entries = await readLogs(logs);
-  assert.ok(entries.some(entry => entry.event === 'preview.render' && entry.data.mode === 'local'));
-  const recovered = entries.find(entry => entry.event === 'source.recovered');
-  assert.ok(recovered);
-  assertLog(recovered, 'source.recovered', { via: 'plain' });
-  assert.ok(!entries.some(entry => entry.event === 'source.error'));
+  assert.deepEqual(await readLogs(logs), []);
 });
 
 test('directory listing falls back to blob HTML when layout is unsupported', async t => {
@@ -887,12 +886,7 @@ test('directory listing falls back to blob HTML when layout is unsupported', asy
   await page.waitForSelector('#mode:enabled');
   await body(page).getByText('Blob fallback').waitFor();
   assert.deepEqual(seen, ['layout', 'blob']);
-  const entries = await readLogs(previewLogs);
-  const recovered = entries.find(entry => entry.event === 'source.recovered');
-  assert.ok(recovered);
-  assertLog(recovered, 'source.recovered', { via: 'html' });
-  assert.ok(!entries.some(entry => entry.event === 'source.primary'));
-  assert.ok(!entries.some(entry => entry.event === 'source.error'));
+  assert.deepEqual(await readLogs(previewLogs), []);
 });
 
 test('directory listing uses primary split layout and styled source in two requests', async t => {
@@ -926,17 +920,7 @@ test('directory listing uses primary split layout and styled source in two reque
   await body(page).getByText('Split primary').waitFor();
   assert.deepEqual(seen, ['layout', 'styled']);
   assert.equal(await page.getAttribute('#source', 'href'), target.replace('main', sha));
-  const entries = await readLogs(previewLogs);
-  const primary = entries.find(entry => entry.event === 'source.primary');
-  assert.ok(primary);
-  assertLog(primary, 'source.primary', { via: 'layout' });
-  assert.ok(entries.some(entry => entry.event === 'preview.render' && entry.data.mode === 'local'));
-  assert.ok(!entries.some(entry => entry.event === 'source.recovered'));
-  assert.ok(!entries.some(entry => entry.event === 'source.error'));
-  const serialized = JSON.stringify(entries.map(entry => entry.line));
-  for (const secret of ['sample', 'demo', 'docs/index.html', '/_layout/', '/_styled/', 'Split primary']) {
-    assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
-  }
+  assert.deepEqual(await readLogs(previewLogs), []);
 });
 
 test('directory listing primary layout mismatch fails closed without blob fallback', async t => {
@@ -965,16 +949,7 @@ test('directory listing primary layout mismatch fails closed without blob fallba
   await page.waitForTimeout(100);
   assert.deepEqual(seen, ['layout']);
   assert.match(await page.innerText('#notice'), /GitHub did not provide complete source for this revision\./);
-  const entries = await readLogs(previewLogs);
-  const errors = entries.filter(entry => entry.event === 'source.error');
-  assert.equal(errors.length, 1);
-  assertLog(errors[0], 'source.error', { code: 'incomplete', reason: 'repo', stage: 'layout' });
-  assert.ok(!entries.some(entry => entry.event === 'source.primary'));
-  assert.ok(!entries.some(entry => entry.event === 'source.recovered'));
-  const serialized = JSON.stringify(entries.map(entry => entry.line));
-  for (const secret of ['sample', 'demo', 'docs/index.html', 'other/demo', 'https://']) {
-    assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
-  }
+  assert.deepEqual(await readLogs(previewLogs), []);
 });
 
 test('embedded source in an open blob tab uses zero network requests', async t => {
@@ -987,9 +962,38 @@ test('embedded source in an open blob tab uses zero network requests', async t =
   await body(page).getByText('Report').waitFor();
   await page.waitForTimeout(100);
   assert.deepEqual(requests.slice(before), []);
+  assert.deepEqual(await readLogs(previewLogs), []);
+});
+
+test('enabled disposable copy logs primary layout without recovered label', async t => {
+  const { ctx, tab } = await setup(t, false, true);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const styledUrl = root + '/_styled/' + sha + '/docs/index.html';
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(layoutUrl, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: { codeViewBlobLayoutRoute: {
+    refInfo: { name: 'main', currentOid: sha }, path: 'docs/index.html',
+    blob: { displayUrl: target + '?raw=true', headerInfo: { isGitLfs: false }, truncated: false }
+  } } }) }));
+  await ctx.route(styledUrl, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: {
+    'codeViewBlobLayoutRoute.StyledBlob': { rawLines: ['<h1>Primary log</h1>'] } } }) }));
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#mode:enabled');
+  await body(page).getByText('Primary log').waitFor();
+  await page.waitForTimeout(100);
   const entries = await readLogs(previewLogs);
-  assert.ok(entries.some(entry => entry.event === 'source.loaded' && entry.data.via === 'tab'));
-  assert.ok(!entries.some(entry => entry.event === 'source.primary'));
+  const primary = entries.find(entry => entry.event === 'source.primary');
+  assert.ok(primary);
+  assertLog(primary, 'source.primary', { via: 'layout' });
   assert.ok(!entries.some(entry => entry.event === 'source.recovered'));
   assert.ok(!entries.some(entry => entry.event === 'source.error'));
+  const serialized = JSON.stringify(entries.map(entry => entry.line));
+  for (const secret of ['sample', 'demo', 'docs/index.html', '/_layout/', '/_styled/', 'Primary log']) {
+    assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
+  }
 });

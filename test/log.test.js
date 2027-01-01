@@ -1,18 +1,30 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
-function fresh() {
-  const key = require.resolve('../extension/lib/log.js');
-  delete require.cache[key];
+function load(t, enabled) {
   const calls = [];
   const original = console.info;
   console.info = (...args) => calls.push(args);
-  const api = require('../extension/lib/log.js');
-  const cleanup = () => {
-    console.info = original;
+  const key = require.resolve('../extension/lib/log.js');
+  let temp, api;
+  if (enabled) {
+    temp = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-log-'));
+    const file = path.join(temp, 'log.js');
+    fs.writeFileSync(file, fs.readFileSync(key, 'utf8').replace('const DEBUG = false;', 'const DEBUG = true;'));
+    api = require(file);
+  } else {
     delete require.cache[key];
-  };
-  return { api, calls, cleanup };
+    api = require(key);
+  }
+  t.after(() => {
+    console.info = original;
+    if (temp) fs.rmSync(temp, { recursive: true, force: true, maxRetries: 4 });
+    else delete require.cache[key];
+  });
+  return { api, calls };
 }
 
 function entry(call) {
@@ -27,9 +39,21 @@ function entry(call) {
   return { event: rest.slice(0, split), fields };
 }
 
-test('developer logging emits single inline allowlisted events with a revision', t => {
-  const { api, calls, cleanup } = fresh();
-  t.after(cleanup);
+test('release build logging is silent and skips metadata', t => {
+  const { api, calls } = load(t, false);
+  let touched = false;
+  const meta = { get page() { touched = true; return 'blob'; } };
+  assert.equal(api.log('content.init', meta), false);
+  assert.equal(api.log('source.error', { code: 'incomplete', reason: 'payload', stage: 'extract' }), false);
+  assert.equal(api.log('background.started'), false);
+  assert.equal(touched, false);
+  assert.deepEqual(calls, []);
+  assert.equal(api.init, undefined);
+  assert.equal(api.setEnabled, undefined);
+});
+
+test('enabled disposable copy emits single inline allowlisted events with a revision', t => {
+  const { api, calls } = load(t, true);
   assert.equal(api.log('background.started'), true);
   assert.deepEqual(entry(calls[0]), { event: 'background.started', fields: {} });
   assert.equal(api.log('content.init', { page: 'blob' }), true);
@@ -47,13 +71,10 @@ test('developer logging emits single inline allowlisted events with a revision',
   assert.ok(api.EVENTS.includes('content.init'));
   assert.ok(api.EVENTS.includes('source.error'));
   assert.ok(api.EVENTS.includes('source.primary'));
-  assert.equal(api.init, undefined);
-  assert.equal(api.setEnabled, undefined);
 });
 
-test('unknown events, metadata and raw errors never reach the console', t => {
-  const { api, calls, cleanup } = fresh();
-  t.after(cleanup);
+test('enabled disposable copy drops unknown events, unsafe metadata and raw errors', t => {
+  const { api, calls } = load(t, true);
   assert.equal(api.log('unknown.event', { code: 'timeout' }), false);
   assert.equal(api.log('preview.error', {
     area: 'rules', code: 'timeout', url: 'https://github.com/private/repo/blob/main/secret.html',
