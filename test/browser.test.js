@@ -73,6 +73,13 @@ async function readLogs(sink) {
   return entries.map(entry => parseLog(entry.values[0])).filter(Boolean);
 }
 
+function assertLog(entry, event, fields) {
+  assert.equal(entry.event, event);
+  assert.ok(Number.isInteger(entry.data.rev) && entry.data.rev >= 1);
+  const { rev, ...rest } = entry.data;
+  assert.deepEqual(rest, fields);
+}
+
 async function watchWorker(worker) {
   await worker.evaluate(() => {
     globalThis.__ghLogs = [];
@@ -812,8 +819,7 @@ test('directory listing source failure logs one privacy-safe diagnosis in previe
   const entries = await readLogs(previewLogs);
   const errors = entries.filter(entry => entry.event === 'source.error');
   assert.equal(errors.length, 1);
-  assert.deepEqual(errors[0].data, { code: 'incomplete', reason: 'lines', stage: 'lines' });
-  assert.equal(errors[0].line, '[GHPreview] source.error {"code":"incomplete","reason":"lines","stage":"lines"}');
+  assertLog(errors[0], 'source.error', { code: 'incomplete', reason: 'lines', stage: 'lines' });
   assert.match(await page.innerText('#notice'), /GitHub did not provide complete source for this revision\./);
   const serialized = JSON.stringify(entries.map(entry => entry.line));
   for (const secret of ['sample', 'demo', 'docs/index.html', '/tree/', 'https://', 'index.html', 'secret']) {

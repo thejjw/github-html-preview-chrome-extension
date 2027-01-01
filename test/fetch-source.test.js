@@ -14,6 +14,16 @@ const response = (body, url, type = 'text/html', status = 200) => ({
   body: new Response(body).body, headers: new Headers({ 'content-type': type })
 });
 
+function entry(line) {
+  assert.ok(line.startsWith('[GHPreview] '));
+  const rest = line.slice('[GHPreview] '.length), split = rest.indexOf(' ');
+  assert.ok(split > 0);
+  const data = JSON.parse(rest.slice(split + 1));
+  assert.ok(Number.isInteger(data.rev) && data.rev >= 1);
+  const { rev, ...fields } = data;
+  return { event: rest.slice(0, split), fields };
+}
+
 function setup(t) {
   const state = { calls: [], lines: [], handler: null };
   const originalFetch = global.fetch, originalInfo = console.info, originalLog = global.GHPreviewLog;
@@ -69,7 +79,7 @@ test('fetchSource falls back once for partial route-only JSON and supports omitt
     assert.equal(call.options.credentials, 'include');
     assert.equal(call.options.signal, controller.signal);
   }
-  assert.deepEqual(state.lines, ['[GHPreview] source.fallback {"via":"plain","reason":"blob","shape":"json","candidates":1}']);
+  assert.deepEqual(state.lines.map(entry), [{ event: 'source.fallback', fields: { via: 'plain', reason: 'blob', shape: 'json', candidates: 1 } }]);
   assert.ok(!JSON.stringify(state.lines).includes('private'));
 });
 
@@ -86,9 +96,9 @@ test('fetchSource logs safe fallback shape when missing payload is exhausted', a
   });
   assert.equal(state.calls.length, 2);
   assert.equal(state.calls[1].url, sourceUrl + '?plain=1');
-  assert.deepEqual(state.lines, [
-    '[GHPreview] source.fallback {"via":"plain","reason":"payload","shape":"html","candidates":0}',
-    '[GHPreview] source.fallback {"via":"plain","reason":"exhausted","shape":"html","candidates":0}'
+  assert.deepEqual(state.lines.map(entry), [
+    { event: 'source.fallback', fields: { via: 'plain', reason: 'payload', shape: 'html', candidates: 0 } },
+    { event: 'source.fallback', fields: { via: 'plain', reason: 'exhausted', shape: 'html', candidates: 0 } }
   ]);
 });
 
@@ -107,9 +117,9 @@ test('fetchSource rejects an invalid fallback without retrying', async t => {
   });
   assert.equal(state.calls.length, 2);
   assert.equal(state.calls[1].url, sourceUrl + '?plain=1');
-  assert.deepEqual(state.lines, [
-    '[GHPreview] source.fallback {"via":"plain","reason":"payload","shape":"html","candidates":0}',
-    '[GHPreview] source.fallback {"via":"plain","reason":"exhausted","shape":"html","candidates":1}'
+  assert.deepEqual(state.lines.map(entry), [
+    { event: 'source.fallback', fields: { via: 'plain', reason: 'payload', shape: 'html', candidates: 0 } },
+    { event: 'source.fallback', fields: { via: 'plain', reason: 'exhausted', shape: 'html', candidates: 1 } }
   ]);
 });
 
@@ -125,9 +135,9 @@ test('fetchSource rejects a redirected fallback response', async t => {
     return true;
   });
   assert.equal(state.calls.length, 2);
-  assert.deepEqual(state.lines, [
-    '[GHPreview] source.fallback {"via":"plain","reason":"payload","shape":"html","candidates":0}',
-    '[GHPreview] source.fallback {"via":"plain","reason":"exhausted"}'
+  assert.deepEqual(state.lines.map(entry), [
+    { event: 'source.fallback', fields: { via: 'plain', reason: 'payload', shape: 'html', candidates: 0 } },
+    { event: 'source.fallback', fields: { via: 'plain', reason: 'exhausted' } }
   ]);
 });
 

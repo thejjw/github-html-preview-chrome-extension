@@ -9,6 +9,8 @@
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
   const DEBUG = true;
+  // Bump when changing shipped extension code so console logs identify the build.
+  const REVISION = 1;
   const PREFIX = '[GHPreview]';
   const SAFE_CODES = new Set([
     'access', 'aborted', 'assetLarge', 'binary', 'blocked', 'budget', 'canceled', 'compareError',
@@ -100,8 +102,7 @@
   };
 
   function write(event, data) {
-    const keys = Object.keys(data);
-    console.info(PREFIX + ' ' + event + (keys.length ? ' ' + JSON.stringify(data) : ''));
+    console.info(PREFIX + ' ' + event + ' ' + JSON.stringify({ rev: REVISION, ...data }));
   }
 
   // Keep only allowlisted fields with validated primitive values.

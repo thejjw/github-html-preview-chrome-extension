@@ -28,6 +28,17 @@ function loadSource(response, calls) {
   return { load: global.previewSource.load, cleanup };
 }
 
+function entry(call) {
+  assert.equal(call.length, 1);
+  assert.ok(call[0].startsWith('[GHPreview] '));
+  const rest = call[0].slice('[GHPreview] '.length), split = rest.indexOf(' ');
+  assert.ok(split > 0);
+  const data = JSON.parse(rest.slice(split + 1));
+  assert.ok(Number.isInteger(data.rev) && data.rev >= 1);
+  const { rev, ...fields } = data;
+  return { event: rest.slice(0, split), fields };
+}
+
 const page = 'https://github.com/sample/demo/blob/' + 'a'.repeat(40) + '/docs/index.html';
 
 test('preview source logs one privacy-safe diagnosis for port errors', async t => {
@@ -35,7 +46,7 @@ test('preview source logs one privacy-safe diagnosis for port errors', async t =
   const { load, cleanup } = loadSource({ error: 'incomplete', reason: 'lines', stage: 'lines' }, calls);
   t.after(cleanup);
   await assert.rejects(load(page, 1, true, new AbortController().signal), /incomplete/);
-  assert.deepEqual(calls, [['[GHPreview] source.error {"code":"incomplete","reason":"lines","stage":"lines"}']]);
+  assert.deepEqual(calls.map(entry), [{ event: 'source.error', fields: { code: 'incomplete', reason: 'lines', stage: 'lines' } }]);
 });
 
 test('preview source drops non-allowlisted port diagnosis', async t => {
@@ -43,7 +54,7 @@ test('preview source drops non-allowlisted port diagnosis', async t => {
   const { load, cleanup } = loadSource({ error: 'incomplete', reason: 'https://secret', stage: 'docs/secret', shape: 'https://secret', candidates: 'x' }, calls);
   t.after(cleanup);
   await assert.rejects(load(page, 1, true, new AbortController().signal), /incomplete/);
-  assert.deepEqual(calls, [['[GHPreview] source.error {"code":"incomplete","reason":"port","stage":"port"}']]);
+  assert.deepEqual(calls.map(entry), [{ event: 'source.error', fields: { code: 'incomplete', reason: 'port', stage: 'port' } }]);
   assert.ok(!JSON.stringify(calls).includes('secret'));
 });
 
@@ -52,7 +63,7 @@ test('preview source forwards exhausted fallback shape with fixed diagnosis', as
   const { load, cleanup } = loadSource({ error: 'incomplete', reason: 'payload', stage: 'extract', shape: 'html', candidates: 0 }, calls);
   t.after(cleanup);
   await assert.rejects(load(page, 1, true, new AbortController().signal), /incomplete/);
-  assert.deepEqual(calls, [['[GHPreview] source.error {"code":"incomplete","reason":"payload","stage":"extract","shape":"html","candidates":0}']]);
+  assert.deepEqual(calls.map(entry), [{ event: 'source.error', fields: { code: 'incomplete', reason: 'payload', stage: 'extract', shape: 'html', candidates: 0 } }]);
 });
 
 test('preview source reports final validation failures with fixed diagnosis', async t => {
@@ -60,5 +71,5 @@ test('preview source reports final validation failures with fixed diagnosis', as
   const { load, cleanup } = loadSource({ result: { sha: 'b'.repeat(40), path: 'docs/index.html', html: '<p>ok</p>' } }, calls);
   t.after(cleanup);
   await assert.rejects(load(page, 1, true, new AbortController().signal), /incomplete/);
-  assert.deepEqual(calls, [['[GHPreview] source.error {"code":"incomplete","reason":"validation","stage":"validation"}']]);
+  assert.deepEqual(calls.map(entry), [{ event: 'source.error', fields: { code: 'incomplete', reason: 'validation', stage: 'validation' } }]);
 });
