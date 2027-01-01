@@ -820,3 +820,32 @@ test('directory listing source failure logs one privacy-safe diagnosis in previe
     assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
   }
 });
+
+test('directory listing missing payload recovers from plain response and renders', async t => {
+  const { ctx, tab } = await setup(t);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  let plainRequests = 0;
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(target, route => route.fulfill({ contentType: 'text/html', body: '<html><body>no payload</body></html>' }));
+  await ctx.route(target + '?plain=1', route => {
+    plainRequests++;
+    return route.fulfill({ contentType: 'text/html', body:
+      '<script data-target="react-app.embeddedData">' +
+      JSON.stringify({ payload: { repo: { ownerLogin: 'sample', name: 'demo' }, path: 'docs/index.html',
+        refInfo: { name: 'main', currentOid: sha }, blob: { rawLines: ['<h1>Recovered</h1>'] } } }) + '</script>' });
+  });
+  const logs = [];
+  ctx.on('page', page => watchConsole(page, logs));
+  watchConsole(tab, logs);
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#mode:enabled');
+  await body(page).getByText('Recovered').waitFor();
+  assert.equal(plainRequests, 1);
+  assert.equal(await page.getAttribute('#source', 'href'), target.replace('main', sha));
+  const entries = await readLogs(logs);
+  assert.ok(entries.some(entry => entry.event === 'preview.render' && entry.data.mode === 'local'));
+  assert.ok(!entries.some(entry => entry.event === 'source.error'));
+});

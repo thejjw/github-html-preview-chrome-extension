@@ -40,11 +40,19 @@ test('preview source logs one privacy-safe diagnosis for port errors', async t =
 
 test('preview source drops non-allowlisted port diagnosis', async t => {
   const calls = [];
-  const { load, cleanup } = loadSource({ error: 'incomplete', reason: 'https://secret', stage: 'docs/secret' }, calls);
+  const { load, cleanup } = loadSource({ error: 'incomplete', reason: 'https://secret', stage: 'docs/secret', shape: 'https://secret', candidates: 'x' }, calls);
   t.after(cleanup);
   await assert.rejects(load(page, 1, true, new AbortController().signal), /incomplete/);
   assert.deepEqual(calls, [['[GHPreview] source.error {"code":"incomplete","reason":"port","stage":"port"}']]);
   assert.ok(!JSON.stringify(calls).includes('secret'));
+});
+
+test('preview source forwards exhausted fallback shape with fixed diagnosis', async t => {
+  const calls = [];
+  const { load, cleanup } = loadSource({ error: 'incomplete', reason: 'payload', stage: 'extract', shape: 'html', candidates: 0 }, calls);
+  t.after(cleanup);
+  await assert.rejects(load(page, 1, true, new AbortController().signal), /incomplete/);
+  assert.deepEqual(calls, [['[GHPreview] source.error {"code":"incomplete","reason":"payload","stage":"extract","shape":"html","candidates":0}']]);
 });
 
 test('preview source reports final validation failures with fixed diagnosis', async t => {

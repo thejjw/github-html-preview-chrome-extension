@@ -24,6 +24,8 @@ test('developer logging emits single inline allowlisted events', t => {
   assert.deepEqual(calls[1], ['[GHPreview] source.error {"code":"incomplete","reason":"lines","stage":"lines"}']);
   api.log('background.message', { type: 'OPEN', ok: true });
   assert.deepEqual(calls[2], ['[GHPreview] background.message {"type":"OPEN","ok":true}']);
+  api.log('source.fallback', { via: 'plain', reason: 'payload', shape: 'json', candidates: 1 });
+  assert.deepEqual(calls[3], ['[GHPreview] source.fallback {"via":"plain","reason":"payload","shape":"json","candidates":1}']);
   assert.ok(api.EVENTS.includes('content.init'));
   assert.ok(api.EVENTS.includes('source.error'));
   assert.equal(api.init, undefined);
@@ -45,12 +47,16 @@ test('unknown events, metadata and raw errors never reach the console', t => {
   assert.deepEqual(calls[1], ['[GHPreview] preview.render']);
   api.log('preview.render', { panes: 2, dual: false, compare: true, mode: 'active' });
   assert.deepEqual(calls[2], ['[GHPreview] preview.render {"panes":2,"dual":false,"compare":true,"mode":"active"}']);
-  api.log('source.error', { code: 'incomplete', reason: 'https://secret', stage: 'docs/secret' });
+  api.log('source.error', { code: 'incomplete', reason: 'https://secret', stage: 'docs/secret', shape: 'https://secret', candidates: 'x' });
   assert.deepEqual(calls[3], ['[GHPreview] source.error {"code":"incomplete"}']);
+  api.log('source.error', { code: 'incomplete', reason: 'payload', stage: 'extract', shape: 'html', candidates: 0 });
+  assert.deepEqual(calls[4], ['[GHPreview] source.error {"code":"incomplete","reason":"payload","stage":"extract","shape":"html","candidates":0}']);
   assert.equal(api.code(Error('private repo path /x')), 'unknown');
   assert.equal(api.code(Error('timeout')), 'timeout');
   assert.equal(api.code(new DOMException('aborted', 'AbortError')), 'aborted');
   assert.equal(api.code(new TypeError('Failed to fetch')), 'network');
   assert.deepEqual(api.detail(Object.assign(Error('incomplete'), { reason: 'lines', stage: 'lines' })), { reason: 'lines', stage: 'lines' });
-  assert.deepEqual(api.detail(Object.assign(Error('x'), { reason: 'https://secret', stage: 'docs/secret' })), {});
+  assert.deepEqual(api.detail(Object.assign(Error('x'), { reason: 'lines', stage: 'lines', shape: 'html', candidates: 2 })),
+    { reason: 'lines', stage: 'lines', shape: 'html', candidates: 2 });
+  assert.deepEqual(api.detail(Object.assign(Error('x'), { reason: 'https://secret', stage: 'docs/secret', shape: 'https://secret', candidates: 'x' })), {});
 });

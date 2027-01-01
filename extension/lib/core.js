@@ -88,9 +88,10 @@
   }
 
   /** Bound actual downloaded bytes, including decoded compressed responses. */
-  async function download(url, signal, limit, charge = () => {}) {
+  async function download(url, signal, limit, charge = () => {}, headers) {
     try {
       const options = { credentials: 'include', cache: 'no-store', referrerPolicy: 'no-referrer', signal };
+      if (headers) options.headers = headers;
       const response = await fetch(url, options);
       // Retry only explicit transient responses, before reading a body. Never retry access denials.
       if ([429, 500, 502, 503, 504].includes(response.status)) {
@@ -132,14 +133,50 @@
     return { data: new Blob(chunks), url: new URL(response.url), type: response.headers.get('content-type') || '' };
   }
 
+  /** Collect GitHub payload candidates and a safe response shape without exposing content. */
+  function responsePayloads(text, type) {
+    const trimmed = text.trimStart();
+    if (!trimmed) return { texts: [], shape: 'empty' };
+    if (/json/i.test(type) || /^[{[]/.test(trimmed)) return { texts: [text], shape: 'json' };
+    const texts = [];
+    for (const [, attrs, body] of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (/\btype=["']application\/json["']/i.test(attrs) || /\bdata-target=["']react-app\.embeddedData["']/i.test(attrs)) texts.push(body);
+    }
+    return { texts, shape: /html/i.test(type) || trimmed.startsWith('<') ? 'html' : 'other' };
+  }
+
   /** Fetch the requested file rather than trusting state left by soft navigation. */
   async function fetchSource(value, signal) {
     const page = parseBlobUrl(value);
     if (!page || page.gist) throw Error('unavailable');
-    const { data, url } = await download(page.sourceUrl, signal, 32 * 1024 * 1024);
-    if (parseBlobUrl(url)?.sourceUrl !== page.sourceUrl) throw failure('unavailable', 'redirect', 'fetch');
-    const texts = Array.from((await data.text()).matchAll(/<script\b[^>]*\btype=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi), m => m[1]);
-    return extractSource(texts, page);
+    const attempt = async url => {
+      const { data, url: final, type } = await download(url, signal, 32 * 1024 * 1024, () => {}, { Accept: 'text/html' });
+      if (parseBlobUrl(final)?.sourceUrl !== page.sourceUrl) throw failure('unavailable', 'redirect', 'fetch');
+      return responsePayloads(await data.text(), type);
+    };
+    const missingPayload = error => error?.stage === 'extract' && ['payload', 'blob', 'metadata'].includes(error.reason);
+    const first = await attempt(page.sourceUrl);
+    try {
+      return extractSource(first.texts, page);
+    } catch (error) {
+      if (!missingPayload(error)) throw error;
+      signal?.throwIfAborted?.();
+      log('source.fallback', { via: 'plain', reason: error.reason, shape: first.shape, candidates: first.texts.length });
+      let fallback;
+      try {
+        fallback = await attempt(page.sourceUrl + '?plain=1');
+      } catch (next) {
+        log('source.fallback', { via: 'plain', reason: 'exhausted' });
+        throw next;
+      }
+      try {
+        return extractSource(fallback.texts, page);
+      } catch (next) {
+        log('source.fallback', { via: 'plain', reason: 'exhausted', shape: fallback.shape, candidates: fallback.texts.length });
+        if (next && typeof next === 'object') Object.assign(next, { shape: fallback.shape, candidates: fallback.texts.length });
+        throw next;
+      }
+    }
   }
 
   /** Only the complete PR diff carries the current head, not a commit range. */

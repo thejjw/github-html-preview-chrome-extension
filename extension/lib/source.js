@@ -59,12 +59,14 @@
         if (!settled) log('source.fallback', { via: 'fetch', reason: 'port' });
         done(null);
       });
-      port.onMessage.addListener(({ result, error, reason, stage }) => {
+      port.onMessage.addListener(({ result, error, reason, stage, shape, candidates }) => {
         if (!settled && error === 'access') log('source.fallback', { via: 'fetch', reason: 'access' });
         if (!error || error === 'access') { done(result, null); return; }
         const failureError = Error(error);
         failureError.reason = reason;
         failureError.stage = stage;
+        failureError.shape = shape;
+        failureError.candidates = candidates;
         done(result, failureError);
       });
       port.postMessage(message);
@@ -107,7 +109,8 @@
       if (code !== 'aborted') {
         const detail = errorDetail(error);
         const fallback = via === 'port' ? 'port' : 'fetch';
-        log('source.error', { code, reason: detail.reason || fallback, stage: detail.stage || fallback });
+        log('source.error', { code, reason: detail.reason || fallback, stage: detail.stage || fallback,
+          shape: detail.shape, candidates: detail.candidates });
       }
       throw error;
     }
