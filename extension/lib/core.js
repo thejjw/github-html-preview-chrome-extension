@@ -9,6 +9,13 @@
   const HTML = /\.x?html?$|\.htm$/i;
   const encodePath = path => path.split('/').map(encodeURIComponent).join('/');
   const failure = (message, reason, stage) => Object.assign(Error(message), { reason, stage });
+  const safeSourcePath = path => typeof path === 'string' && path.length <= 1024 && !/[\\\x00-\x1f]/.test(path) &&
+    path.split('/').every(part => part && part !== '.' && part !== '..');
+  const rejectBlocked = part => {
+    if (part.truncated || part.isTruncated) throw failure('incomplete', 'truncated', 'content');
+    if (part.headerInfo?.isGitLfs) throw failure('incomplete', 'lfs', 'content');
+    if (part.binary || part.isBinary) throw failure('binary', 'binary', 'content');
+  };
 
   /** Accept only canonical GitHub file routes, without credentials or tracking data. */
   function parseBlobUrl(value) {
@@ -72,11 +79,7 @@
         remember(page.target.endsWith('/' + path) ? 'ref' : 'path'); continue;
       }
       const styled = data['codeViewBlobLayoutRoute.StyledBlob'] || blob;
-      for (const part of [data, file, blob, styled]) {
-        if (part.truncated || part.isTruncated) throw failure('incomplete', 'truncated', 'content');
-        if (part.headerInfo?.isGitLfs) throw failure('incomplete', 'lfs', 'content');
-        if (part.binary || part.isBinary) throw failure('binary', 'binary', 'content');
-      }
+      for (const part of [data, file, blob, styled]) rejectBlocked(part);
       const lines = styled.rawLines || blob.rawLines || blob.rawBlob;
       if (!Array.isArray(lines) || !lines.every(line => typeof line === 'string')) throw failure('incomplete', 'lines', 'lines');
       const sha = ref.currentOid;
@@ -145,6 +148,52 @@
     return { texts, shape: /html/i.test(type) || trimmed.startsWith('<') ? 'html' : 'other' };
   }
 
+  /** Recover a missing embedded payload from GitHub's layout and styled JSON endpoints. */
+  async function layoutSource(page, signal) {
+    const layoutUrl = page.base + '/_layout/' + page.sourceUrl.slice((page.base + '/blob/').length);
+    const { data: layoutData, url: layoutFinal } = await download(layoutUrl, signal, 32 * 1024 * 1024, () => {}, { Accept: 'application/json' });
+    if (layoutFinal.href !== layoutUrl) throw failure('unavailable', 'redirect', 'layout');
+    let envelope;
+    try { envelope = JSON.parse(await layoutData.text()); } catch { throw failure('incomplete', 'payload', 'layout'); }
+    const route = envelope?.payload?.codeViewBlobLayoutRoute;
+    if (!route || typeof route !== 'object') throw failure('incomplete', 'metadata', 'layout');
+    const ref = route.refInfo, path = route.path, blob = route.blob;
+    if (!blob || typeof blob !== 'object') throw failure('incomplete', 'blob', 'layout');
+    if (!ref || typeof ref !== 'object' || typeof ref.name !== 'string' || !ref.name || ref.name.length > 1024) {
+      throw failure('incomplete', 'metadata', 'layout');
+    }
+    if (!safeSourcePath(path) || !HTML.test(path)) throw failure('incomplete', 'path', 'layout');
+    if (!SHA.test(ref.currentOid)) throw failure('incomplete', 'ref', 'layout');
+    if (SHA.test(ref.name) && ref.name !== ref.currentOid) throw failure('incomplete', 'ref', 'layout');
+    const display = parseBlobUrl(blob.displayUrl);
+    if (!display || display.gist || display.base.toLowerCase() !== page.base.toLowerCase()) {
+      throw failure('incomplete', display ? 'repo' : 'metadata', 'layout');
+    }
+    if (display.target !== ref.name + '/' + path) {
+      throw failure('incomplete', display.target.endsWith('/' + path) ? 'ref' : 'path', 'layout');
+    }
+    const requested = page.target.slice(0, -path.length - 1);
+    const alias = ref.name === ref.currentOid && page.target.endsWith('/' + path) &&
+      (requested === 'HEAD' || (/^[a-f0-9]{7,64}$/i.test(requested) && !SHA.test(requested) && ref.name.startsWith(requested.toLowerCase())));
+    if (!alias && page.target !== ref.name + '/' + path) {
+      throw failure('incomplete', page.target.endsWith('/' + path) ? 'ref' : 'path', 'layout');
+    }
+    for (const part of [envelope.payload, route, blob]) rejectBlocked(part);
+    const styledUrl = page.base + '/_styled/' + ref.currentOid + '/' + encodePath(path);
+    const { data: styledData, url: styledFinal } = await download(styledUrl, signal, 32 * 1024 * 1024, () => {}, { Accept: 'application/json' });
+    if (styledFinal.href !== styledUrl) throw failure('unavailable', 'redirect', 'styled');
+    let styledEnvelope;
+    try { styledEnvelope = JSON.parse(await styledData.text()); } catch { throw failure('incomplete', 'payload', 'styled'); }
+    const styled = styledEnvelope?.payload?.['codeViewBlobLayoutRoute.StyledBlob'];
+    if (!styled || typeof styled !== 'object') throw failure('incomplete', 'lines', 'styled');
+    const payload = {
+      codeViewLayoutRoute: { repo: { ownerLogin: page.owner, name: page.repo }, path, refInfo: ref },
+      codeViewBlobLayoutRoute: { refInfo: ref, path, blob },
+      'codeViewBlobLayoutRoute.StyledBlob': styled
+    };
+    return { ...extractSource([JSON.stringify({ payload })], page), recovered: 'layout' };
+  }
+
   /** Fetch the requested file rather than trusting state left by soft navigation. */
   async function fetchSource(value, signal) {
     const page = parseBlobUrl(value);
@@ -162,19 +211,30 @@
       if (!missingPayload(error)) throw error;
       signal?.throwIfAborted?.();
       log('source.fallback', { via: 'plain', reason: error.reason, shape: first.shape, candidates: first.texts.length });
-      let fallback;
+      let plain;
       try {
-        fallback = await attempt(page.sourceUrl + '?plain=1');
+        plain = await attempt(page.sourceUrl + '?plain=1');
       } catch (next) {
         log('source.fallback', { via: 'plain', reason: 'exhausted' });
         throw next;
       }
       try {
-        return extractSource(fallback.texts, page);
+        return { ...extractSource(plain.texts, page), recovered: 'plain' };
       } catch (next) {
-        log('source.fallback', { via: 'plain', reason: 'exhausted', shape: fallback.shape, candidates: fallback.texts.length });
-        if (next && typeof next === 'object') Object.assign(next, { shape: fallback.shape, candidates: fallback.texts.length });
-        throw next;
+        if (!missingPayload(next)) {
+          log('source.fallback', { via: 'plain', reason: 'exhausted', shape: plain.shape, candidates: plain.texts.length });
+          if (next && typeof next === 'object') Object.assign(next, { shape: plain.shape, candidates: plain.texts.length });
+          throw next;
+        }
+        signal?.throwIfAborted?.();
+        log('source.fallback', { via: 'layout', reason: next.reason, shape: plain.shape, candidates: plain.texts.length });
+        try {
+          return await layoutSource(page, signal);
+        } catch (recovery) {
+          log('source.fallback', { via: 'layout', reason: 'exhausted', shape: plain.shape, candidates: plain.texts.length });
+          if (recovery && typeof recovery === 'object') Object.assign(recovery, { shape: plain.shape, candidates: plain.texts.length });
+          throw recovery;
+        }
       }
     }
   }

@@ -73,3 +73,17 @@ test('preview source reports final validation failures with fixed diagnosis', as
   await assert.rejects(load(page, 1, true, new AbortController().signal), /incomplete/);
   assert.deepEqual(calls.map(entry), [{ event: 'source.error', fields: { code: 'incomplete', reason: 'validation', stage: 'validation' } }]);
 });
+
+test('preview source logs positive recovery evidence', async () => {
+  for (const via of ['plain', 'layout']) {
+    const calls = [];
+    const { load, cleanup } = loadSource({ result: { sha: 'a'.repeat(40), path: 'docs/index.html', html: '<p>ok</p>', recovered: via } }, calls);
+    try {
+      await load(page, 1, true, new AbortController().signal);
+      assert.deepEqual(calls.map(entry), [
+        { event: 'source.loaded', fields: { via: 'tab' } },
+        { event: 'source.recovered', fields: { via } }
+      ]);
+    } finally { cleanup(); }
+  }
+});

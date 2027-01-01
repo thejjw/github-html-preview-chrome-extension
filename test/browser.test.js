@@ -853,5 +853,57 @@ test('directory listing missing payload recovers from plain response and renders
   assert.equal(await page.getAttribute('#source', 'href'), target.replace('main', sha));
   const entries = await readLogs(logs);
   assert.ok(entries.some(entry => entry.event === 'preview.render' && entry.data.mode === 'local'));
+  const recovered = entries.find(entry => entry.event === 'source.recovered');
+  assert.ok(recovered);
+  assertLog(recovered, 'source.recovered', { via: 'plain' });
   assert.ok(!entries.some(entry => entry.event === 'source.error'));
+});
+
+test('directory listing missing payload recovers split layout and styled source', async t => {
+  const { ctx, tab } = await setup(t);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const styledUrl = root + '/_styled/' + sha + '/docs/index.html';
+  let plainRequests = 0, layoutRequests = 0, styledRequests = 0;
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(target, route => route.fulfill({ contentType: 'text/html', body: '<html><body>no payload</body></html>' }));
+  await ctx.route(target + '?plain=1', route => {
+    plainRequests++;
+    return route.fulfill({ contentType: 'text/html', body:
+      '<script type="application/json">{"payload":null}</script><script type="application/json">{"payload":null}</script>' });
+  });
+  await ctx.route(layoutUrl, route => {
+    layoutRequests++;
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: { codeViewBlobLayoutRoute: {
+      refInfo: { name: 'main', currentOid: sha }, path: 'docs/index.html',
+      blob: { displayUrl: target + '?raw=true', headerInfo: { isGitLfs: false }, truncated: false }
+    } } }) });
+  });
+  await ctx.route(styledUrl, route => {
+    styledRequests++;
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: {
+      'codeViewBlobLayoutRoute.StyledBlob': { rawLines: ['<h1>Split recovered</h1>'] } } }) });
+  });
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#mode:enabled');
+  await body(page).getByText('Split recovered').waitFor();
+  assert.equal(plainRequests, 1);
+  assert.equal(layoutRequests, 1);
+  assert.equal(styledRequests, 1);
+  assert.equal(await page.getAttribute('#source', 'href'), target.replace('main', sha));
+  const entries = await readLogs(previewLogs);
+  const recovered = entries.find(entry => entry.event === 'source.recovered');
+  assert.ok(recovered);
+  assertLog(recovered, 'source.recovered', { via: 'layout' });
+  assert.ok(entries.some(entry => entry.event === 'preview.render' && entry.data.mode === 'local'));
+  assert.ok(!entries.some(entry => entry.event === 'source.error'));
+  const serialized = JSON.stringify(entries.map(entry => entry.line));
+  for (const secret of ['sample', 'demo', 'docs/index.html', '/_layout/', '/_styled/', 'Split recovered']) {
+    assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
+  }
 });

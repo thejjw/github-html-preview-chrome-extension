@@ -10,7 +10,7 @@
   'use strict';
   const DEBUG = true;
   // Bump when changing shipped extension code so console logs identify the build.
-  const REVISION = 1;
+  const REVISION = 2;
   const PREFIX = '[GHPreview]';
   const SAFE_CODES = new Set([
     'access', 'aborted', 'assetLarge', 'binary', 'blocked', 'budget', 'canceled', 'compareError',
@@ -23,12 +23,12 @@
     mode: new Set(['local', 'repo', 'active']),
     type: new Set(['OPEN', 'SESSION', 'DRAFT', 'SAVE', 'RULES', 'SOURCE', 'PR_HEAD', 'DIFF', 'OTHER']),
     action: new Set(['open', 'initial', 'reload', 'fresh', 'latest', 'back', 'forward', 'link', 'queue']),
-    via: new Set(['tab', 'fetch', 'gist', 'plain']),
+    via: new Set(['tab', 'fetch', 'gist', 'plain', 'layout']),
     reason: new Set([
       'payload', 'blob', 'metadata', 'repo', 'path', 'ref', 'lines', 'truncated', 'lfs', 'binary',
       'validation', 'redirect', 'fetch', 'port', 'access', 'invalid', 'unknown', 'exhausted'
     ]),
-    stage: new Set(['extract', 'match', 'lines', 'content', 'validation', 'fetch', 'port']),
+    stage: new Set(['extract', 'match', 'lines', 'content', 'validation', 'fetch', 'port', 'layout', 'styled']),
     shape: new Set(['html', 'json', 'other', 'empty']),
     scope: new Set(['raw', 'gist']),
     trigger: new Set(['context', 'command', 'action']),
@@ -61,6 +61,7 @@
     'fetch.retry': ['status'],
     'fetch.error': ['code'],
     'source.loaded': ['via'],
+    'source.recovered': ['via'],
     'source.fallback': ['via', 'reason', 'shape', 'candidates'],
     'source.error': ['code', 'reason', 'stage', 'shape', 'candidates'],
     'preferences.load': ['ok', 'code'],

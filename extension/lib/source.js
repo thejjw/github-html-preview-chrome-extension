@@ -91,6 +91,7 @@
         via = 'fetch';
         const result = await core.fetchSource(page.sourceUrl, signal);
         log('source.loaded', { via: 'fetch' });
+        if (result.recovered === 'plain' || result.recovered === 'layout') log('source.recovered', { via: result.recovered });
         return result;
       }
       // Never accept a fetch base from a content script.
@@ -103,6 +104,7 @@
         pinned: page.base + '/blob/' + sha + '/' + core.encodePath(path),
         rawRoot: 'https://raw.githubusercontent.com/' + page.owner + '/' + page.repo + '/' + sha + '/' };
       log('source.loaded', { via: 'tab' });
+      if (source.recovered === 'plain' || source.recovered === 'layout') log('source.recovered', { via: source.recovered });
       return result;
     } catch (error) {
       const code = errorCode(error);
