@@ -49,7 +49,59 @@ async function open(ctx, tab) {
   return page;
 }
 
-async function setup(t, pregranted = false) {
+function watchConsole(target, sink) {
+  target.on('console', message => {
+    const args = message.args();
+    if (!args.length) { sink.push(Promise.resolve({ text: message.text(), values: [] })); return; }
+    sink.push(Promise.all(args.map(arg => arg.jsonValue().catch(() => null)))
+      .then(values => ({ text: message.text(), values })));
+  });
+}
+
+function parseLog(line) {
+  if (typeof line !== 'string' || !line.startsWith('[GHPreview] ')) return null;
+  const rest = line.slice('[GHPreview] '.length);
+  const space = rest.indexOf(' ');
+  const event = space === -1 ? rest : rest.slice(0, space);
+  try {
+    return { event, data: space === -1 ? {} : JSON.parse(rest.slice(space + 1)), line };
+  } catch { return null; }
+}
+
+async function readLogs(sink) {
+  const entries = await Promise.all(sink);
+  return entries.map(entry => parseLog(entry.values[0])).filter(Boolean);
+}
+
+function assertLog(entry, event, fields) {
+  assert.equal(entry.event, event);
+  assert.ok(Number.isInteger(entry.data.rev) && entry.data.rev >= 1);
+  const { rev, ...rest } = entry.data;
+  assert.deepEqual(rest, fields);
+}
+
+async function watchWorker(worker) {
+  await worker.evaluate(() => {
+    globalThis.__ghLogs = [];
+    for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
+      const original = console[level].bind(console);
+      console[level] = (...args) => {
+        try {
+          globalThis.__ghLogs.push(args.map(arg => typeof arg === 'string' || typeof arg === 'number' || typeof arg === 'boolean'
+            ? arg : JSON.parse(JSON.stringify(arg))));
+        } catch { globalThis.__ghLogs.push([String(args[0])]); }
+        original(...args);
+      };
+    }
+  });
+}
+
+async function workerLogs(worker) {
+  return (await worker.evaluate(() => globalThis.__ghLogs || []))
+    .map(args => parseLog(args[0])).filter(Boolean);
+}
+
+async function setup(t, pregranted = false, debug = false) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'github-html-preview-'));
   const folder = path.join(temp, 'extension');
   fs.mkdirSync(folder);
@@ -64,6 +116,11 @@ async function setup(t, pregranted = false) {
     delete config.optional_host_permissions;
     fs.writeFileSync(manifest, JSON.stringify(config));
   }
+  if (debug) {
+    const logFile = path.join(folder, 'lib', 'log.js');
+    const source = fs.readFileSync(logFile, 'utf8');
+    fs.writeFileSync(logFile, source.replace('const DEBUG = false;', 'const DEBUG = true;'));
+  }
   const ctx = await chromium.launchPersistentContext(path.join(temp, 'profile'), {
     channel: 'chromium', headless: true, args: ['--lang=en-US', '--disable-extensions-except=' + folder, '--load-extension=' + folder]
   });
@@ -75,6 +132,7 @@ async function setup(t, pregranted = false) {
     const url = route.request().url();
     requests.push(url);
     if (denied && url.includes(denied)) return route.fulfill({ status: 403 });
+    if (url.startsWith(root + '/_layout/') || url.startsWith(root + '/_styled/')) return route.fulfill({ status: 404 });
     if (url.startsWith(root + '/blob/')) return route.fulfill({ contentType: 'text/html', body: blob(url, latest) });
     if (url.startsWith('https://gist.github.com/sample/abcd1234')) return route.fulfill({ contentType: 'text/html',
       body: '<a href="/sample/abcd1234/archive/' + old + '.zip">Zip</a><a href="/sample/abcd1234/raw/' + sha + '/example.html">Raw</a>' });
@@ -309,6 +367,7 @@ test('shared comparisons require a click; presentation controls never grant trus
   await page.click('summary');
   const [options] = await Promise.all([ctx.waitForEvent('page'), page.click('#options')]);
   await options.waitForSelector('#settings:visible');
+  assert.equal(await options.locator('#debugLogging').count(), 0);
   await options.selectOption('#language', 'ko');
   await options.selectOption('#theme', 'dark');
   await options.fill('#width', '414');
@@ -628,4 +687,313 @@ test('pre-granted host fixture loads pinned styles without scripts and resolves 
   assert.equal(await page.locator('section').count(), 2, JSON.stringify([requests, await page.locator('aside').innerText()]));
   await body(page).getByText('Gist').waitFor();
   assert.equal(await page.locator('.band>a').first().getAttribute('href'), 'https://gist.github.com/sample/abcd1234/' + old + '#file-example-html');
+});
+
+test('enabled disposable copy logs structured, privacy-safe events', async t => {
+  const { ctx, tab, deny } = await setup(t, false, true);
+  const logs = [];
+  ctx.on('page', page => watchConsole(page, logs));
+  watchConsole(tab, logs);
+  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
+  await watchWorker(worker);
+  await tab.goto(source);
+  const page = await open(ctx, tab);
+  await page.waitForSelector('#mode:enabled');
+  await page.waitForTimeout(100);
+  await page.click('summary');
+  await page.click('#reload');
+  await page.waitForSelector('#mode:enabled');
+  deny('main');
+  await page.click('#latest');
+  await page.waitForSelector('#retry:visible');
+  await page.waitForSelector('#mode:enabled');
+  deny('');
+  await page.click('#retry');
+  await page.waitForSelector('#mode:enabled');
+  await page.waitForTimeout(150);
+  const entries = await readLogs(logs);
+  const names = entries.map(entry => entry.event);
+  for (const expected of [
+    'content.init',
+    'preferences.load',
+    'preview.session',
+    'preview.render',
+    'preview.navigate',
+    'preview.pane.ready',
+    'source.loaded'
+  ]) assert.ok(names.includes(expected), expected + ' missing from ' + names.join(', '));
+  assert.ok(entries.some(entry => entry.event === 'preview.navigate' &&
+    entry.data.ok === false && entry.data.code === 'access'), JSON.stringify(entries));
+  const serialized = JSON.stringify(entries.map(entry => entry.line));
+  for (const secret of ['sample', 'demo', 'docs/index.html', 'https://', 'Report', 'Original', 'aaaaaaaa', 'token', '<h1', 'Failed to fetch']) {
+    assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
+  }
+  const wlogs = await workerLogs(worker);
+  const wnames = wlogs.map(entry => entry.event);
+  for (const expected of [
+    'background.message',
+    'background.session.open',
+    'background.session.save',
+    'background.rules'
+  ]) assert.ok(wnames.includes(expected), expected + ' missing from ' + wnames.join(', '));
+  const workerSerialized = JSON.stringify(wlogs.map(entry => entry.line));
+  for (const secret of ['sample', 'demo', 'docs/index.html', 'https://', 'Report', 'Original', 'aaaaaaaa', 'token']) {
+    assert.ok(!workerSerialized.includes(secret), 'worker leaked ' + secret + ': ' + workerSerialized);
+  }
+});
+
+test('enabled disposable copy ignores a stale stored preference', async t => {
+  const { ctx, tab } = await setup(t, false, true);
+  const logs = [];
+  ctx.on('page', page => watchConsole(page, logs));
+  watchConsole(tab, logs);
+  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
+  await watchWorker(worker);
+  await worker.evaluate(() => chrome.storage.local.set({ display: { debugLogging: false, diagnostics: false } }));
+  await tab.goto(source);
+  const page = await open(ctx, tab);
+  await page.waitForSelector('#mode:enabled');
+  await page.waitForTimeout(150);
+  const names = (await readLogs(logs)).map(entry => entry.event);
+  for (const expected of ['content.init', 'preview.render', 'preview.navigate']) {
+    assert.ok(names.includes(expected), expected + ' missing from ' + names.join(', '));
+  }
+  const wnames = (await workerLogs(worker)).map(entry => entry.event);
+  assert.ok(wnames.includes('background.message'), wnames.join(', '));
+  assert.ok(wnames.includes('background.session.open'), wnames.join(', '));
+  const base = page.url().replace(/\/preview\.html.*$/, '');
+  const options = await ctx.newPage();
+  await options.goto(base + '/options.html');
+  await options.waitForSelector('#settings:visible');
+  assert.equal(await options.locator('#debugLogging').count(), 0);
+  assert.equal(await options.isChecked('#diagnostics'), false);
+});
+
+test('shipping package stays silent across contexts, errors and stored preferences', async t => {
+  const { ctx, tab, deny } = await setup(t);
+  const logs = [];
+  ctx.on('page', page => watchConsole(page, logs));
+  watchConsole(tab, logs);
+  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
+  await watchWorker(worker);
+  await worker.evaluate(() => chrome.storage.local.set({ display: { debugLogging: true } }));
+  await tab.goto(source);
+  const page = await open(ctx, tab);
+  await page.waitForSelector('#mode:enabled');
+  await page.evaluate(() => document.getElementById('reload').click());
+  await page.waitForSelector('#mode:enabled');
+  await tab.evaluate(() => {
+    history.pushState(null, '', '/sample/demo/blob/main/other/index.html');
+    document.dispatchEvent(new Event('turbo:load'));
+  });
+  const base = page.url().replace(/\/preview\.html.*$/, '');
+  const options = await ctx.newPage();
+  watchConsole(options, logs);
+  await options.goto(base + '/options.html');
+  await options.waitForSelector('#settings:visible');
+  assert.equal(await options.locator('#debugLogging').count(), 0);
+  assert.equal(await options.isChecked('#diagnostics'), true);
+  await options.click('.primary');
+  await options.waitForFunction(() => document.getElementById('result').textContent.trim().length > 0);
+  deny('main');
+  await page.evaluate(() => document.getElementById('latest').click());
+  await page.waitForSelector('#retry:visible');
+  deny('');
+  await page.waitForTimeout(200);
+  assert.deepEqual(await readLogs(logs), []);
+  assert.deepEqual(await workerLogs(worker), []);
+  assert.deepEqual(await worker.evaluate(() => globalThis.__ghLogs || []), []);
+});
+
+test('directory listing source failure logs one privacy-safe diagnosis in preview', async t => {
+  const { ctx, tab } = await setup(t, false, true);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const seen = [];
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(layoutUrl, route => { seen.push('layout'); return route.fulfill({ status: 404 }); });
+  await ctx.route(target, route => { seen.push('blob'); return route.fulfill({ contentType: 'text/html', body:
+    '<script type="application/json" data-target="react-app.embeddedData">' +
+    JSON.stringify({ payload: { path: 'docs/index.html', refInfo: { currentOid: sha, name: 'main' },
+      repo: { ownerLogin: 'sample', name: 'demo' }, blob: {} } }) + '</script>' }); });
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#retry:visible');
+  await page.waitForTimeout(100);
+  assert.deepEqual(seen, ['layout', 'blob']);
+  const entries = await readLogs(previewLogs);
+  const errors = entries.filter(entry => entry.event === 'source.error');
+  assert.equal(errors.length, 1);
+  assertLog(errors[0], 'source.error', { code: 'incomplete', reason: 'lines', stage: 'lines' });
+  assert.match(await page.innerText('#notice'), /GitHub did not provide complete source for this revision\./);
+  const serialized = JSON.stringify(entries.map(entry => entry.line));
+  for (const secret of ['sample', 'demo', 'docs/index.html', '/tree/', 'https://', 'index.html', 'secret']) {
+    assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
+  }
+});
+
+test('directory listing missing payload recovers from plain response and renders', async t => {
+  const { ctx, tab } = await setup(t);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const seen = [];
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(layoutUrl, route => { seen.push('layout'); return route.fulfill({ status: 404 }); });
+  await ctx.route(target, route => { seen.push('blob'); return route.fulfill({ contentType: 'text/html', body: '<html><body>no payload</body></html>' }); });
+  await ctx.route(target + '?plain=1', route => {
+    seen.push('plain');
+    return route.fulfill({ contentType: 'text/html', body:
+      '<script data-target="react-app.embeddedData">' +
+      JSON.stringify({ payload: { repo: { ownerLogin: 'sample', name: 'demo' }, path: 'docs/index.html',
+        refInfo: { name: 'main', currentOid: sha }, blob: { rawLines: ['<h1>Recovered</h1>'] } } }) + '</script>' });
+  });
+  const logs = [];
+  ctx.on('page', page => watchConsole(page, logs));
+  watchConsole(tab, logs);
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#mode:enabled');
+  await body(page).getByText('Recovered').waitFor();
+  assert.deepEqual(seen, ['layout', 'blob', 'plain']);
+  assert.equal(await page.getAttribute('#source', 'href'), target.replace('main', sha));
+  assert.deepEqual(await readLogs(logs), []);
+});
+
+test('directory listing falls back to blob HTML when layout is unsupported', async t => {
+  const { ctx, tab } = await setup(t);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const seen = [];
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(layoutUrl, route => { seen.push('layout'); return route.fulfill({ status: 404 }); });
+  await ctx.route(target, route => { seen.push('blob'); return route.fulfill({ contentType: 'text/html', body:
+    '<script type="application/json">' + JSON.stringify({ payload: { repo: { ownerLogin: 'sample', name: 'demo' },
+      path: 'docs/index.html', refInfo: { name: 'main', currentOid: sha }, blob: { rawLines: ['<h1>Blob fallback</h1>'] } } }) +
+    '</script>' }); });
+  await ctx.route(target + '?plain=1', route => { seen.push('plain'); return route.fulfill({ status: 404 }); });
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#mode:enabled');
+  await body(page).getByText('Blob fallback').waitFor();
+  assert.deepEqual(seen, ['layout', 'blob']);
+  assert.deepEqual(await readLogs(previewLogs), []);
+});
+
+test('directory listing uses primary split layout and styled source in two requests', async t => {
+  const { ctx, tab } = await setup(t);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const styledUrl = root + '/_styled/' + sha + '/docs/index.html';
+  const seen = [];
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(target, route => { seen.push('blob'); return route.fulfill({ status: 404 }); });
+  await ctx.route(target + '?plain=1', route => { seen.push('plain'); return route.fulfill({ status: 404 }); });
+  await ctx.route(layoutUrl, route => {
+    seen.push('layout');
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: { codeViewBlobLayoutRoute: {
+      refInfo: { name: 'main', currentOid: sha }, path: 'docs/index.html',
+      blob: { displayUrl: target + '?raw=true', headerInfo: { isGitLfs: false }, truncated: false }
+    } } }) });
+  });
+  await ctx.route(styledUrl, route => {
+    seen.push('styled');
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: {
+      'codeViewBlobLayoutRoute.StyledBlob': { rawLines: ['<h1>Split primary</h1>'] } } }) });
+  });
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#mode:enabled');
+  await body(page).getByText('Split primary').waitFor();
+  assert.deepEqual(seen, ['layout', 'styled']);
+  assert.equal(await page.getAttribute('#source', 'href'), target.replace('main', sha));
+  assert.deepEqual(await readLogs(previewLogs), []);
+});
+
+test('directory listing primary layout mismatch fails closed without blob fallback', async t => {
+  const { ctx, tab } = await setup(t);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const styledUrl = root + '/_styled/' + sha + '/docs/index.html';
+  const seen = [];
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(layoutUrl, route => {
+    seen.push('layout');
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: { codeViewBlobLayoutRoute: {
+      refInfo: { name: 'main', currentOid: sha }, path: 'docs/index.html',
+      blob: { displayUrl: 'https://github.com/other/demo/blob/main/docs/index.html?raw=true' }
+    } } }) });
+  });
+  await ctx.route(styledUrl, route => { seen.push('styled'); return route.fulfill({ status: 404 }); });
+  await ctx.route(target, route => { seen.push('blob'); return route.fulfill({ status: 404 }); });
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#retry:visible');
+  await page.waitForTimeout(100);
+  assert.deepEqual(seen, ['layout']);
+  assert.match(await page.innerText('#notice'), /GitHub did not provide complete source for this revision\./);
+  assert.deepEqual(await readLogs(previewLogs), []);
+});
+
+test('embedded source in an open blob tab uses zero network requests', async t => {
+  const { ctx, tab, requests } = await setup(t);
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(source);
+  const before = requests.length;
+  const page = await open(ctx, tab);
+  await body(page).getByText('Report').waitFor();
+  await page.waitForTimeout(100);
+  assert.deepEqual(requests.slice(before), []);
+  assert.deepEqual(await readLogs(previewLogs), []);
+});
+
+test('enabled disposable copy logs primary layout without recovered label', async t => {
+  const { ctx, tab } = await setup(t, false, true);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const styledUrl = root + '/_styled/' + sha + '/docs/index.html';
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(layoutUrl, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: { codeViewBlobLayoutRoute: {
+    refInfo: { name: 'main', currentOid: sha }, path: 'docs/index.html',
+    blob: { displayUrl: target + '?raw=true', headerInfo: { isGitLfs: false }, truncated: false }
+  } } }) }));
+  await ctx.route(styledUrl, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: {
+    'codeViewBlobLayoutRoute.StyledBlob': { rawLines: ['<h1>Primary log</h1>'] } } }) }));
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#mode:enabled');
+  await body(page).getByText('Primary log').waitFor();
+  await page.waitForTimeout(100);
+  const entries = await readLogs(previewLogs);
+  const primary = entries.find(entry => entry.event === 'source.primary');
+  assert.ok(primary);
+  assertLog(primary, 'source.primary', { via: 'layout' });
+  assert.ok(!entries.some(entry => entry.event === 'source.recovered'));
+  assert.ok(!entries.some(entry => entry.event === 'source.error'));
+  const serialized = JSON.stringify(entries.map(entry => entry.line));
+  for (const secret of ['sample', 'demo', 'docs/index.html', '/_layout/', '/_styled/', 'Primary log']) {
+    assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
+  }
 });

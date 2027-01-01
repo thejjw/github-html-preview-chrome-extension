@@ -30,6 +30,7 @@ Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/dba
 - Resource lists compare paths (up to 500 per type and 64 origins). **Load repository assets for both** also compares the original bytes at matching paths, including edited CSS and images with unchanged names. Blocked or failed downloads can make results incomplete. **Resources** shows each pane's known loads, limits and failures. Active documents can supply inaccurate reports.
 - **Review summary** copies Markdown with measured viewport sizes, rendering modes, failure counts, pinned links and optional notes. It never posts to GitHub. Notes are not saved.
 - Use **Preferences** for English or Korean, toolbar theme, default dimensions, zoom, comparison layout, warnings, outline, tab reuse and up to 12 named sizes. Save the form to apply defaults to newly opened previews.
+- **Debug logging** is off in release builds and has no Preferences control. Developer builds can enable it at build time to write structured `[GHPreview]` messages to the browser console with fixed event names, allowlisted metadata and a debug revision. It never includes URLs, file paths, repository or user names, tokens, document contents or raw error messages, and is separate from resource warnings.
 - Select **Alt K** or press Alt+K to search commands. Use Up/Down and Enter to choose one. From the toolbar use Alt+O for Outline, Alt+R for Resources, Alt+M for Markdown, Alt+B to switch stacked revisions, and Alt+Left/Right for files. Browser shortcuts may take precedence. Shortcuts do not reach the toolbar from inside a document. Escape closes the current menu or inspector.
 
 ## Reviewing a site or pull request
@@ -44,6 +45,7 @@ Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/dba
 - Filter **Resources** by path or unavailable status. Copied diagnostics omit names and URLs. Retry can reuse successful static downloads in memory for the same repository and revision, as can a second viewport and explicit reload. **Reload without cache** fetches them again. Keep the tab open; active scripts never receive this cache.
 - **Viewport** reveals height, rotation, zoom and dual widths. Preferences controls whether it starts collapsed. Focus the resize handle and press Left or Right (Shift for larger steps), Home or End. The 1:1 control returns zoom to 100%.
 - When styles are off, a base path was ignored, or a page has no apparent static content, follow the relevant hint to inspect settings. Script approval remains explicit. GitHub reads retry once on HTTP 429, 500, 502, 503 or 504 if the requested wait is at most three seconds. Other failures require manual retry.
+- For GitHub blob pages, an open matching tab can supply embedded source without network access. Otherwise retrieval tries GitHub's layout and SHA-pinned styled JSON endpoints first, then the normal blob page and `?plain=1` when an internal route is unsupported or the payload is missing. Responses must match the requested repository, path and revision and pass all completeness checks; otherwise the preview keeps the existing error and renders nothing.
 
 ## Rendering modes
 

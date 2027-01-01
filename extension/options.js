@@ -3,6 +3,8 @@
 (async () => {
   'use strict';
   const el = id => document.getElementById(id), t = preferences.message;
+  const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
+  const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
   const keys = ['language', 'theme', 'layout', 'width', 'height', 'zoom', 'reuse', 'outline', 'diagnostics', 'compact'];
   let presets;
   function list() {
@@ -28,8 +30,9 @@
     presets = [...prefs.presets];
     list();
   }
-  try { fill(await preferences.load()); }
-  catch {
+  try { fill(await preferences.load()); log('preferences.load', { ok: true }); }
+  catch (error) {
+    log('preferences.load', { ok: false, code: errorCode(error) });
     preferences.translate(el('recover'));
     el('recover').hidden = false;
     el('retry').onclick = () => location.reload();
@@ -60,6 +63,10 @@
       await chrome.storage.local.set({ display, reuse: el('reuse').checked });
       fill(await preferences.load());
       el('result').textContent = t('saved');
-    } catch { el('result').textContent = t('saveError'); }
+      log('preferences.save', { ok: true });
+    } catch (error) {
+      el('result').textContent = t('saveError');
+      log('preferences.save', { ok: false, code: errorCode(error) });
+    }
   };
 })();
