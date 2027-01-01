@@ -22,7 +22,11 @@
     type: new Set(['OPEN', 'SESSION', 'DRAFT', 'SAVE', 'RULES', 'SOURCE', 'PR_HEAD', 'DIFF', 'OTHER']),
     action: new Set(['open', 'initial', 'reload', 'fresh', 'latest', 'back', 'forward', 'link', 'queue']),
     via: new Set(['tab', 'fetch', 'gist']),
-    reason: new Set(['port', 'access', 'invalid']),
+    reason: new Set([
+      'payload', 'blob', 'metadata', 'repo', 'path', 'ref', 'lines', 'truncated', 'lfs', 'binary',
+      'validation', 'redirect', 'fetch', 'port', 'access', 'invalid', 'unknown'
+    ]),
+    stage: new Set(['extract', 'match', 'lines', 'content', 'validation', 'fetch', 'port']),
     scope: new Set(['raw', 'gist']),
     trigger: new Set(['context', 'command', 'action']),
     area: new Set([
@@ -55,7 +59,7 @@
     'fetch.error': ['code'],
     'source.loaded': ['via'],
     'source.fallback': ['via', 'reason'],
-    'source.error': ['code'],
+    'source.error': ['code', 'reason', 'stage'],
     'preferences.load': ['ok', 'code'],
     'preferences.save': ['ok', 'code'],
     'preview.session': ['ok', 'code'],
@@ -82,6 +86,7 @@
     action: value => VALUES.action.has(value),
     via: value => VALUES.via.has(value),
     reason: value => VALUES.reason.has(value),
+    stage: value => VALUES.stage.has(value),
     scope: value => VALUES.scope.has(value),
     trigger: value => VALUES.trigger.has(value),
     area: value => VALUES.area.has(value),
@@ -93,8 +98,8 @@
   };
 
   function write(event, data) {
-    if (Object.keys(data).length) console.info(PREFIX + ' ' + event, data);
-    else console.info(PREFIX + ' ' + event);
+    const keys = Object.keys(data);
+    console.info(PREFIX + ' ' + event + (keys.length ? ' ' + JSON.stringify(data) : ''));
   }
 
   // Keep only allowlisted fields with validated primitive values.
@@ -126,6 +131,15 @@
     return 'unknown';
   }
 
+  /** Extract only allowlisted diagnosis fields from an error. */
+  function detail(error) {
+    const result = {};
+    if (!error || typeof error !== 'object') return result;
+    if (VALUES.reason.has(error.reason)) result.reason = error.reason;
+    if (VALUES.stage.has(error.stage)) result.stage = error.stage;
+    return result;
+  }
+
   /** Emit a structured event when this build enables developer logging. */
   function log(event, meta) {
     if (!DEBUG) return false;
@@ -135,5 +149,5 @@
     return true;
   }
 
-  return { PREFIX, EVENTS: Object.freeze(Object.keys(SCHEMA)), log, code };
+  return { PREFIX, EVENTS: Object.freeze(Object.keys(SCHEMA)), log, code, detail };
 });

@@ -43,3 +43,30 @@ test('legacy and split React layouts both require matching metadata', () => {
   data.codeViewLayoutRoute.path = 'other/hello world.xhtml';
   assert.throws(() => core.extractSource([json(data)], page));
 });
+
+test('source extraction failures carry fixed diagnosis reasons and stages', () => {
+  const diagnose = (texts, target = page) => {
+    try { core.extractSource(texts, target); assert.fail('expected failure'); }
+    catch (error) { return { message: error.message, reason: error.reason, stage: error.stage }; }
+  };
+  const good = payload;
+  assert.deepEqual(diagnose([]), { message: 'incomplete', reason: 'payload', stage: 'extract' });
+  assert.deepEqual(diagnose(['{']), { message: 'incomplete', reason: 'payload', stage: 'extract' });
+  assert.deepEqual(diagnose(['{"payload":null}']), { message: 'incomplete', reason: 'payload', stage: 'extract' });
+  assert.deepEqual(diagnose([json({ ...good, blob: null })]), { message: 'incomplete', reason: 'blob', stage: 'extract' });
+  assert.deepEqual(diagnose([json({ ...good, refInfo: null })]), { message: 'incomplete', reason: 'metadata', stage: 'extract' });
+  assert.deepEqual(diagnose([json({ ...good, repo: { ...repo, name: 'other' } })]), { message: 'incomplete', reason: 'repo', stage: 'match' });
+  assert.deepEqual(diagnose([json({ ...good, path: 'other.xhtml' })]), { message: 'incomplete', reason: 'path', stage: 'match' });
+  assert.deepEqual(diagnose([json({ ...good, refInfo: { ...refInfo, name: 'other' } })]), { message: 'incomplete', reason: 'ref', stage: 'match' });
+  assert.deepEqual(diagnose([json({ ...good, refInfo: { ...refInfo, name: 'b'.repeat(40) } })]), { message: 'incomplete', reason: 'ref', stage: 'match' });
+  assert.deepEqual(diagnose([json({ ...good, blob: {} })]), { message: 'incomplete', reason: 'lines', stage: 'lines' });
+  assert.deepEqual(diagnose([json({ ...good, blob: { rawLines: [42] } })]), { message: 'incomplete', reason: 'lines', stage: 'lines' });
+  assert.deepEqual(diagnose([json({ ...good, truncated: true })]), { message: 'incomplete', reason: 'truncated', stage: 'content' });
+  assert.deepEqual(diagnose([json({ ...good, blob: { ...good.blob, isTruncated: true } })]), { message: 'incomplete', reason: 'truncated', stage: 'content' });
+  assert.deepEqual(diagnose([json({ ...good, blob: { ...good.blob, headerInfo: { isGitLfs: true } } })]), { message: 'incomplete', reason: 'lfs', stage: 'content' });
+  assert.deepEqual(diagnose([json({ ...good, blob: { ...good.blob, isBinary: true } })]), { message: 'binary', reason: 'binary', stage: 'content' });
+  assert.deepEqual(diagnose([json({ ...good, blob: { rawLines: [] } })]), { message: 'empty', reason: 'validation', stage: 'validation' });
+  assert.deepEqual(diagnose([json({ ...good, blob: { rawLines: ['a\0b'] } })]), { message: 'binary', reason: 'validation', stage: 'validation' });
+  assert.deepEqual(diagnose([json({ ...good, repo: { ...repo, name: 'other' } }), json({ ...good, blob: null })]),
+    { message: 'incomplete', reason: 'repo', stage: 'match' });
+});

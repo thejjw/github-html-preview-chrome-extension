@@ -8,6 +8,7 @@
   const SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
   const HTML = /\.x?html?$|\.htm$/i;
   const encodePath = path => path.split('/').map(encodeURIComponent).join('/');
+  const failure = (message, reason, stage) => Object.assign(Error(message), { reason, stage });
 
   /** Accept only canonical GitHub file routes, without credentials or tracking data. */
   function parseBlobUrl(value) {
@@ -34,42 +35,56 @@
 
   /** Reject incomplete or oversized text before rendering. */
   function validateHtml(html) {
-    if (typeof html !== 'string' || !html.length) throw Error('empty');
-    if (html.includes('\0')) throw Error('binary');
-    if (html.length > MAX_HTML_BYTES || new TextEncoder().encode(html).length > MAX_HTML_BYTES) throw Error('large');
+    if (typeof html !== 'string' || !html.length) throw failure('empty', 'validation', 'validation');
+    if (html.includes('\0')) throw failure('binary', 'validation', 'validation');
+    if (html.length > MAX_HTML_BYTES || new TextEncoder().encode(html).length > MAX_HTML_BYTES) throw failure('large', 'validation', 'validation');
     return html;
   }
 
   /** Read only matching GitHub blob layouts, never a partial set of visible lines. */
   function extractSource(texts, page) {
+    const priority = { payload: 0, blob: 1, metadata: 2, repo: 3, path: 3, ref: 3 };
+    let diagnosis;
+    const remember = reason => {
+      if (!diagnosis || priority[reason] >= priority[diagnosis.reason]) {
+        diagnosis = failure('incomplete', reason, ['repo', 'path', 'ref'].includes(reason) ? 'match' : 'extract');
+      }
+    };
     for (const text of texts) {
       let data;
-      try { data = JSON.parse(text).payload; } catch { log('source.error', { code: 'invalid' }); continue; }
-      const layout = data?.codeViewLayoutRoute || data;
-      const file = data?.codeViewBlobLayoutRoute || data;
+      try { data = JSON.parse(text).payload; } catch { continue; }
+      if (!data || typeof data !== 'object') { remember('payload'); continue; }
+      const layout = data.codeViewLayoutRoute || data;
+      const file = data.codeViewBlobLayoutRoute || data;
       const repo = layout?.repo, path = file?.path, ref = file?.refInfo, blob = file?.blob;
-      if (!blob || !repo || !path || !SHA.test(ref?.currentOid)) continue;
+      if (!blob || !repo || !path || !SHA.test(ref?.currentOid)) { remember(!blob ? 'blob' : 'metadata'); continue; }
       const requested = page.target.slice(0, -path.length - 1);
       const alias = ref.name === ref.currentOid && page.target.endsWith('/' + path) &&
         (requested === 'HEAD' || (/^[a-f0-9]{7,64}$/i.test(requested) && !SHA.test(requested) && ref.name.startsWith(requested.toLowerCase())));
       if (String(repo.ownerLogin).toLowerCase() !== page.owner.toLowerCase() ||
-          String(repo.name).toLowerCase() !== page.repo.toLowerCase() ||
-          (layout.path && layout.path !== path) ||
+          String(repo.name).toLowerCase() !== page.repo.toLowerCase()) { remember('repo'); continue; }
+      if ((layout.path && layout.path !== path) ||
           (layout.refInfo?.currentOid && layout.refInfo.currentOid !== ref.currentOid) ||
-          (!alias && page.target !== ref.name + '/' + path) || (SHA.test(ref.name) && ref.name !== ref.currentOid)) continue;
+          (SHA.test(ref.name) && ref.name !== ref.currentOid)) {
+        remember(layout.path && layout.path !== path ? 'path' : 'ref'); continue;
+      }
+      if (!alias && page.target !== ref.name + '/' + path) {
+        remember(page.target.endsWith('/' + path) ? 'ref' : 'path'); continue;
+      }
       const styled = data['codeViewBlobLayoutRoute.StyledBlob'] || blob;
       for (const part of [data, file, blob, styled]) {
-        if (part.truncated || part.isTruncated || part.headerInfo?.isGitLfs) throw Error('incomplete');
-        if (part.binary || part.isBinary) throw Error('binary');
+        if (part.truncated || part.isTruncated) throw failure('incomplete', 'truncated', 'content');
+        if (part.headerInfo?.isGitLfs) throw failure('incomplete', 'lfs', 'content');
+        if (part.binary || part.isBinary) throw failure('binary', 'binary', 'content');
       }
       const lines = styled.rawLines || blob.rawLines || blob.rawBlob;
-      if (!Array.isArray(lines) || !lines.every(line => typeof line === 'string')) throw Error('incomplete');
+      if (!Array.isArray(lines) || !lines.every(line => typeof line === 'string')) throw failure('incomplete', 'lines', 'lines');
       const sha = ref.currentOid;
       return { ...page, path, sha, html: validateHtml(lines.join('\n')),
         pinned: page.base + '/blob/' + sha + '/' + encodePath(path),
         rawRoot: 'https://raw.githubusercontent.com/' + page.owner + '/' + page.repo + '/' + sha + '/' };
     }
-    throw Error('incomplete');
+    throw diagnosis || failure('incomplete', 'payload', 'extract');
   }
 
   /** Bound actual downloaded bytes, including decoded compressed responses. */
@@ -122,7 +137,7 @@
     const page = parseBlobUrl(value);
     if (!page || page.gist) throw Error('unavailable');
     const { data, url } = await download(page.sourceUrl, signal, 32 * 1024 * 1024);
-    if (parseBlobUrl(url)?.sourceUrl !== page.sourceUrl) throw Error('unavailable');
+    if (parseBlobUrl(url)?.sourceUrl !== page.sourceUrl) throw failure('unavailable', 'redirect', 'fetch');
     const texts = Array.from((await data.text()).matchAll(/<script\b[^>]*\btype=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi), m => m[1]);
     return extractSource(texts, page);
   }
@@ -147,7 +162,7 @@
     }
     for (const [, text] of html.matchAll(/<script\b[^>]*data-target=["']react-app\.embeddedData["'][^>]*>([\s\S]*?)<\/script>/gi)) {
       let data;
-      try { data = JSON.parse(text).payload; } catch { log('source.error', { code: 'invalid' }); continue; }
+      try { data = JSON.parse(text).payload; } catch { continue; }
       const info = pullMetadata(data, pr);
       if (info) heads.add(info.head);
     }

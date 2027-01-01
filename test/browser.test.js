@@ -58,9 +58,19 @@ function watchConsole(target, sink) {
   });
 }
 
+function parseLog(line) {
+  if (typeof line !== 'string' || !line.startsWith('[GHPreview] ')) return null;
+  const rest = line.slice('[GHPreview] '.length);
+  const space = rest.indexOf(' ');
+  const event = space === -1 ? rest : rest.slice(0, space);
+  try {
+    return { event, data: space === -1 ? {} : JSON.parse(rest.slice(space + 1)), line };
+  } catch { return null; }
+}
+
 async function readLogs(sink) {
   const entries = await Promise.all(sink);
-  return entries.filter(entry => typeof entry.values[0] === 'string' && entry.values[0].startsWith('[GHPreview]'));
+  return entries.map(entry => parseLog(entry.values[0])).filter(Boolean);
 }
 
 async function watchWorker(worker) {
@@ -81,7 +91,7 @@ async function watchWorker(worker) {
 
 async function workerLogs(worker) {
   return (await worker.evaluate(() => globalThis.__ghLogs || []))
-    .filter(args => typeof args[0] === 'string' && args[0].startsWith('[GHPreview]'));
+    .map(args => parseLog(args[0])).filter(Boolean);
 }
 
 async function setup(t, pregranted = false, debugOff = false) {
@@ -694,31 +704,31 @@ test('debug logging defaults on with structured, privacy-safe events', async t =
   await page.waitForSelector('#mode:enabled');
   await page.waitForTimeout(150);
   const entries = await readLogs(logs);
-  const names = entries.map(entry => entry.values[0]);
+  const names = entries.map(entry => entry.event);
   for (const expected of [
-    '[GHPreview] content.init',
-    '[GHPreview] preferences.load',
-    '[GHPreview] preview.session',
-    '[GHPreview] preview.render',
-    '[GHPreview] preview.navigate',
-    '[GHPreview] preview.pane.ready',
-    '[GHPreview] source.loaded'
+    'content.init',
+    'preferences.load',
+    'preview.session',
+    'preview.render',
+    'preview.navigate',
+    'preview.pane.ready',
+    'source.loaded'
   ]) assert.ok(names.includes(expected), expected + ' missing from ' + names.join(', '));
-  assert.ok(entries.some(entry => entry.values[0] === '[GHPreview] preview.navigate' &&
-    entry.values[1]?.ok === false && entry.values[1]?.code === 'access'), JSON.stringify(entries));
-  const serialized = JSON.stringify(entries);
+  assert.ok(entries.some(entry => entry.event === 'preview.navigate' &&
+    entry.data.ok === false && entry.data.code === 'access'), JSON.stringify(entries));
+  const serialized = JSON.stringify(entries.map(entry => entry.line));
   for (const secret of ['sample', 'demo', 'docs/index.html', 'https://', 'Report', 'Original', 'aaaaaaaa', 'token', '<h1', 'Failed to fetch']) {
     assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
   }
   const wlogs = await workerLogs(worker);
-  const wnames = wlogs.map(args => args[0]);
+  const wnames = wlogs.map(entry => entry.event);
   for (const expected of [
-    '[GHPreview] background.message',
-    '[GHPreview] background.session.open',
-    '[GHPreview] background.session.save',
-    '[GHPreview] background.rules'
+    'background.message',
+    'background.session.open',
+    'background.session.save',
+    'background.rules'
   ]) assert.ok(wnames.includes(expected), expected + ' missing from ' + wnames.join(', '));
-  const workerSerialized = JSON.stringify(wlogs);
+  const workerSerialized = JSON.stringify(wlogs.map(entry => entry.line));
   for (const secret of ['sample', 'demo', 'docs/index.html', 'https://', 'Report', 'Original', 'aaaaaaaa', 'token']) {
     assert.ok(!workerSerialized.includes(secret), 'worker leaked ' + secret + ': ' + workerSerialized);
   }
@@ -736,13 +746,13 @@ test('developer debug logging ignores a stale stored preference', async t => {
   const page = await open(ctx, tab);
   await page.waitForSelector('#mode:enabled');
   await page.waitForTimeout(150);
-  const names = (await readLogs(logs)).map(entry => entry.values[0]);
-  for (const expected of ['[GHPreview] content.init', '[GHPreview] preview.render', '[GHPreview] preview.navigate']) {
+  const names = (await readLogs(logs)).map(entry => entry.event);
+  for (const expected of ['content.init', 'preview.render', 'preview.navigate']) {
     assert.ok(names.includes(expected), expected + ' missing from ' + names.join(', '));
   }
-  const wnames = (await workerLogs(worker)).map(args => args[0]);
-  assert.ok(wnames.includes('[GHPreview] background.message'), wnames.join(', '));
-  assert.ok(wnames.includes('[GHPreview] background.session.open'), wnames.join(', '));
+  const wnames = (await workerLogs(worker)).map(entry => entry.event);
+  assert.ok(wnames.includes('background.message'), wnames.join(', '));
+  assert.ok(wnames.includes('background.session.open'), wnames.join(', '));
   const base = page.url().replace(/\/preview\.html.*$/, '');
   const options = await ctx.newPage();
   await options.goto(base + '/options.html');
@@ -752,7 +762,7 @@ test('developer debug logging ignores a stale stored preference', async t => {
 });
 
 test('developer debug logging can be disabled only by a build copy', async t => {
-  const { ctx, tab } = await setup(t, false, true);
+  const { ctx, tab, deny } = await setup(t, false, true);
   const logs = [];
   ctx.on('page', page => watchConsole(page, logs));
   watchConsole(tab, logs);
@@ -774,7 +784,39 @@ test('developer debug logging can be disabled only by a build copy', async t => 
   await options.waitForSelector('#settings:visible');
   await options.click('.primary');
   await options.waitForFunction(() => document.getElementById('result').textContent.trim().length > 0);
+  deny('main');
+  await page.evaluate(() => document.getElementById('latest').click());
+  await page.waitForSelector('#retry:visible');
+  deny('');
   await page.waitForTimeout(200);
   assert.deepEqual(await readLogs(logs), []);
   assert.deepEqual(await workerLogs(worker), []);
+});
+
+test('directory listing source failure logs one privacy-safe diagnosis in preview', async t => {
+  const { ctx, tab } = await setup(t);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(target, route => route.fulfill({ contentType: 'text/html', body:
+    '<script type="application/json" data-target="react-app.embeddedData">' +
+    JSON.stringify({ payload: { path: 'docs/index.html', refInfo: { currentOid: sha, name: 'main' },
+      repo: { ownerLogin: 'sample', name: 'demo' }, blob: {} } }) + '</script>' }));
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#retry:visible');
+  await page.waitForTimeout(100);
+  const entries = await readLogs(previewLogs);
+  const errors = entries.filter(entry => entry.event === 'source.error');
+  assert.equal(errors.length, 1);
+  assert.deepEqual(errors[0].data, { code: 'incomplete', reason: 'lines', stage: 'lines' });
+  assert.equal(errors[0].line, '[GHPreview] source.error {"code":"incomplete","reason":"lines","stage":"lines"}');
+  assert.match(await page.innerText('#notice'), /GitHub did not provide complete source for this revision\./);
+  const serialized = JSON.stringify(entries.map(entry => entry.line));
+  for (const secret of ['sample', 'demo', 'docs/index.html', '/tree/', 'https://', 'index.html', 'secret']) {
+    assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
+  }
 });

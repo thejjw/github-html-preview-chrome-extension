@@ -5,6 +5,8 @@
   const core = GitHubHtmlPreview;
   const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
   const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
+  const errorDetail = error => globalThis.GHPreviewLog?.detail?.(error) || {};
+  const failure = (message, reason, stage) => Object.assign(Error(message), { reason, stage });
   const gistOrigins = ['https://gist.github.com/*', 'https://gist.githubusercontent.com/*'];
 
   // Gist raw file hashes and revision hashes are different. Pin the page to its archive revision.
@@ -57,33 +59,43 @@
         if (!settled) log('source.fallback', { via: 'fetch', reason: 'port' });
         done(null);
       });
-      port.onMessage.addListener(({ result, error }) => {
+      port.onMessage.addListener(({ result, error, reason, stage }) => {
         if (!settled && error === 'access') log('source.fallback', { via: 'fetch', reason: 'access' });
-        done(result, error && error !== 'access' ? Error(error) : null);
+        if (!error || error === 'access') { done(result, null); return; }
+        const failureError = Error(error);
+        failureError.reason = reason;
+        failureError.stage = stage;
+        done(result, failureError);
       });
       port.postMessage(message);
     });
   }
   /** Prefer the signed-in tab and fall back to host-authorized fetch if it has closed. */
   async function load(value, origin, initial, signal) {
+    let via = 'fetch';
     try {
       const page = core.parseBlobUrl(value);
       if (!page) throw Error('unavailable');
       if (page.gist) {
+        via = 'gist';
         const result = await getGist(page, signal);
         log('source.loaded', { via: 'gist' });
         return result;
       }
+      via = 'port';
       const source = await request(origin, { type: 'SOURCE', url: page.sourceUrl, initial }, signal);
       signal.throwIfAborted();
       if (!source) {
+        via = 'fetch';
         const result = await core.fetchSource(page.sourceUrl, signal);
         log('source.loaded', { via: 'fetch' });
         return result;
       }
       // Never accept a fetch base from a content script.
       if (!core.SHA.test(source.sha) || !page.target.endsWith('/' + source.path) ||
-          (review.pinned(page) && page.target !== source.sha + '/' + source.path)) throw Error('incomplete');
+          (review.pinned(page) && page.target !== source.sha + '/' + source.path)) {
+        throw failure('incomplete', 'validation', 'validation');
+      }
       const { sha, path } = source;
       const result = { ...page, sha, path, html: core.validateHtml(source.html),
         pinned: page.base + '/blob/' + sha + '/' + core.encodePath(path),
@@ -92,7 +104,11 @@
       return result;
     } catch (error) {
       const code = errorCode(error);
-      if (code !== 'aborted') log('source.error', { code });
+      if (code !== 'aborted') {
+        const detail = errorDetail(error);
+        const fallback = via === 'port' ? 'port' : 'fetch';
+        log('source.error', { code, reason: detail.reason || fallback, stage: detail.stage || fallback });
+      }
       throw error;
     }
   }

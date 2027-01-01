@@ -1,0 +1,56 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+function loadSource(response, calls) {
+  const core = require('../extension/lib/core.js');
+  global.GitHubHtmlPreview = core;
+  for (const name of ['review.js', 'source.js', 'log.js']) delete require.cache[require.resolve('../extension/lib/' + name)];
+  require('../extension/lib/review.js');
+  global.GHPreviewLog = require('../extension/lib/log.js');
+  const original = console.info;
+  console.info = (...args) => calls.push(args);
+  const port = {
+    onMessage: { addListener: listener => { port.send = listener; } },
+    onDisconnect: { addListener: listener => { port.close = listener; } },
+    postMessage: () => queueMicrotask(() => port.send(response)),
+    disconnect: () => {}
+  };
+  global.chrome = { tabs: { connect: () => port }, runtime: {} };
+  require('../extension/lib/source.js');
+  const cleanup = () => {
+    console.info = original;
+    delete global.chrome;
+    delete global.GHPreviewLog;
+    delete global.GitHubHtmlPreview;
+    delete global.previewSource;
+    for (const name of ['review.js', 'source.js', 'log.js']) delete require.cache[require.resolve('../extension/lib/' + name)];
+  };
+  return { load: global.previewSource.load, cleanup };
+}
+
+const page = 'https://github.com/sample/demo/blob/' + 'a'.repeat(40) + '/docs/index.html';
+
+test('preview source logs one privacy-safe diagnosis for port errors', async t => {
+  const calls = [];
+  const { load, cleanup } = loadSource({ error: 'incomplete', reason: 'lines', stage: 'lines' }, calls);
+  t.after(cleanup);
+  await assert.rejects(load(page, 1, true, new AbortController().signal), /incomplete/);
+  assert.deepEqual(calls, [['[GHPreview] source.error {"code":"incomplete","reason":"lines","stage":"lines"}']]);
+});
+
+test('preview source drops non-allowlisted port diagnosis', async t => {
+  const calls = [];
+  const { load, cleanup } = loadSource({ error: 'incomplete', reason: 'https://secret', stage: 'docs/secret' }, calls);
+  t.after(cleanup);
+  await assert.rejects(load(page, 1, true, new AbortController().signal), /incomplete/);
+  assert.deepEqual(calls, [['[GHPreview] source.error {"code":"incomplete","reason":"port","stage":"port"}']]);
+  assert.ok(!JSON.stringify(calls).includes('secret'));
+});
+
+test('preview source reports final validation failures with fixed diagnosis', async t => {
+  const calls = [];
+  const { load, cleanup } = loadSource({ result: { sha: 'b'.repeat(40), path: 'docs/index.html', html: '<p>ok</p>' } }, calls);
+  t.after(cleanup);
+  await assert.rejects(load(page, 1, true, new AbortController().signal), /incomplete/);
+  assert.deepEqual(calls, [['[GHPreview] source.error {"code":"incomplete","reason":"validation","stage":"validation"}']]);
+});

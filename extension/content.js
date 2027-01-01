@@ -161,7 +161,7 @@
       } catch (error) {
         const code = signal.reason?.message || error.message;
         const reason = ['timeout','large','empty','binary','incomplete','unavailable','prFailed'].includes(code) ? code : 'access';
-        response = { error: reason };
+        response = { error: reason, ...(globalThis.GHPreviewLog?.detail?.(error) || {}) };
       } finally { clearTimeout(timer); }
       const logCode = signal.aborted && response.error !== 'timeout' ? 'aborted' : response.error;
       log('content.source', { type, ok: !response.error, code: logCode });
