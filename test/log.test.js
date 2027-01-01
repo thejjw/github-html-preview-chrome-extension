@@ -40,8 +40,13 @@ test('developer logging emits single inline allowlisted events with a revision',
   assert.deepEqual(entry(calls[3]), { event: 'background.message', fields: { type: 'OPEN', ok: true } });
   api.log('source.fallback', { via: 'plain', reason: 'payload', shape: 'json', candidates: 1 });
   assert.deepEqual(entry(calls[4]), { event: 'source.fallback', fields: { via: 'plain', reason: 'payload', shape: 'json', candidates: 1 } });
+  api.log('source.fallback', { via: 'html', reason: 'unsupported', stage: 'layout' });
+  assert.deepEqual(entry(calls[5]), { event: 'source.fallback', fields: { via: 'html', reason: 'unsupported', stage: 'layout' } });
+  api.log('source.primary', { via: 'layout' });
+  assert.deepEqual(entry(calls[6]), { event: 'source.primary', fields: { via: 'layout' } });
   assert.ok(api.EVENTS.includes('content.init'));
   assert.ok(api.EVENTS.includes('source.error'));
+  assert.ok(api.EVENTS.includes('source.primary'));
   assert.equal(api.init, undefined);
   assert.equal(api.setEnabled, undefined);
 });

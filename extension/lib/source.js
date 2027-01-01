@@ -8,6 +8,10 @@
   const errorDetail = error => globalThis.GHPreviewLog?.detail?.(error) || {};
   const failure = (message, reason, stage) => Object.assign(Error(message), { reason, stage });
   const gistOrigins = ['https://gist.github.com/*', 'https://gist.githubusercontent.com/*'];
+  function noteSource(result) {
+    if (result?.primary === 'layout') log('source.primary', { via: 'layout' });
+    else if (result?.recovered === 'html' || result?.recovered === 'plain') log('source.recovered', { via: result.recovered });
+  }
 
   // Gist raw file hashes and revision hashes are different. Pin the page to its archive revision.
   async function getGist(page, signal) {
@@ -91,7 +95,7 @@
         via = 'fetch';
         const result = await core.fetchSource(page.sourceUrl, signal);
         log('source.loaded', { via: 'fetch' });
-        if (result.recovered === 'plain' || result.recovered === 'layout') log('source.recovered', { via: result.recovered });
+        noteSource(result);
         return result;
       }
       // Never accept a fetch base from a content script.
@@ -104,7 +108,7 @@
         pinned: page.base + '/blob/' + sha + '/' + core.encodePath(path),
         rawRoot: 'https://raw.githubusercontent.com/' + page.owner + '/' + page.repo + '/' + sha + '/' };
       log('source.loaded', { via: 'tab' });
-      if (source.recovered === 'plain' || source.recovered === 'layout') log('source.recovered', { via: source.recovered });
+      noteSource(source);
       return result;
     } catch (error) {
       const code = errorCode(error);

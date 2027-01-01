@@ -132,6 +132,7 @@ async function setup(t, pregranted = false, debugOff = false) {
     const url = route.request().url();
     requests.push(url);
     if (denied && url.includes(denied)) return route.fulfill({ status: 403 });
+    if (url.startsWith(root + '/_layout/') || url.startsWith(root + '/_styled/')) return route.fulfill({ status: 404 });
     if (url.startsWith(root + '/blob/')) return route.fulfill({ contentType: 'text/html', body: blob(url, latest) });
     if (url.startsWith('https://gist.github.com/sample/abcd1234')) return route.fulfill({ contentType: 'text/html',
       body: '<a href="/sample/abcd1234/archive/' + old + '.zip">Zip</a><a href="/sample/abcd1234/raw/' + sha + '/example.html">Raw</a>' });
@@ -804,18 +805,22 @@ test('directory listing source failure logs one privacy-safe diagnosis in previe
   const { ctx, tab } = await setup(t);
   const listing = root + '/tree/main/docs';
   const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const seen = [];
   await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
     '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
-  await ctx.route(target, route => route.fulfill({ contentType: 'text/html', body:
+  await ctx.route(layoutUrl, route => { seen.push('layout'); return route.fulfill({ status: 404 }); });
+  await ctx.route(target, route => { seen.push('blob'); return route.fulfill({ contentType: 'text/html', body:
     '<script type="application/json" data-target="react-app.embeddedData">' +
     JSON.stringify({ payload: { path: 'docs/index.html', refInfo: { currentOid: sha, name: 'main' },
-      repo: { ownerLogin: 'sample', name: 'demo' }, blob: {} } }) + '</script>' }));
+      repo: { ownerLogin: 'sample', name: 'demo' }, blob: {} } }) + '</script>' }); });
   const previewLogs = [];
   ctx.on('page', page => watchConsole(page, previewLogs));
   await tab.goto(listing);
   const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
   await page.waitForSelector('#retry:visible');
   await page.waitForTimeout(100);
+  assert.deepEqual(seen, ['layout', 'blob']);
   const entries = await readLogs(previewLogs);
   const errors = entries.filter(entry => entry.event === 'source.error');
   assert.equal(errors.length, 1);
@@ -831,12 +836,14 @@ test('directory listing missing payload recovers from plain response and renders
   const { ctx, tab } = await setup(t);
   const listing = root + '/tree/main/docs';
   const target = root + '/blob/main/docs/index.html';
-  let plainRequests = 0;
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const seen = [];
   await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
     '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
-  await ctx.route(target, route => route.fulfill({ contentType: 'text/html', body: '<html><body>no payload</body></html>' }));
+  await ctx.route(layoutUrl, route => { seen.push('layout'); return route.fulfill({ status: 404 }); });
+  await ctx.route(target, route => { seen.push('blob'); return route.fulfill({ contentType: 'text/html', body: '<html><body>no payload</body></html>' }); });
   await ctx.route(target + '?plain=1', route => {
-    plainRequests++;
+    seen.push('plain');
     return route.fulfill({ contentType: 'text/html', body:
       '<script data-target="react-app.embeddedData">' +
       JSON.stringify({ payload: { repo: { ownerLogin: 'sample', name: 'demo' }, path: 'docs/index.html',
@@ -849,7 +856,7 @@ test('directory listing missing payload recovers from plain response and renders
   const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
   await page.waitForSelector('#mode:enabled');
   await body(page).getByText('Recovered').waitFor();
-  assert.equal(plainRequests, 1);
+  assert.deepEqual(seen, ['layout', 'blob', 'plain']);
   assert.equal(await page.getAttribute('#source', 'href'), target.replace('main', sha));
   const entries = await readLogs(logs);
   assert.ok(entries.some(entry => entry.event === 'preview.render' && entry.data.mode === 'local'));
@@ -859,51 +866,130 @@ test('directory listing missing payload recovers from plain response and renders
   assert.ok(!entries.some(entry => entry.event === 'source.error'));
 });
 
-test('directory listing missing payload recovers split layout and styled source', async t => {
+test('directory listing falls back to blob HTML when layout is unsupported', async t => {
+  const { ctx, tab } = await setup(t);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const seen = [];
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(layoutUrl, route => { seen.push('layout'); return route.fulfill({ status: 404 }); });
+  await ctx.route(target, route => { seen.push('blob'); return route.fulfill({ contentType: 'text/html', body:
+    '<script type="application/json">' + JSON.stringify({ payload: { repo: { ownerLogin: 'sample', name: 'demo' },
+      path: 'docs/index.html', refInfo: { name: 'main', currentOid: sha }, blob: { rawLines: ['<h1>Blob fallback</h1>'] } } }) +
+    '</script>' }); });
+  await ctx.route(target + '?plain=1', route => { seen.push('plain'); return route.fulfill({ status: 404 }); });
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#mode:enabled');
+  await body(page).getByText('Blob fallback').waitFor();
+  assert.deepEqual(seen, ['layout', 'blob']);
+  const entries = await readLogs(previewLogs);
+  const recovered = entries.find(entry => entry.event === 'source.recovered');
+  assert.ok(recovered);
+  assertLog(recovered, 'source.recovered', { via: 'html' });
+  assert.ok(!entries.some(entry => entry.event === 'source.primary'));
+  assert.ok(!entries.some(entry => entry.event === 'source.error'));
+});
+
+test('directory listing uses primary split layout and styled source in two requests', async t => {
   const { ctx, tab } = await setup(t);
   const listing = root + '/tree/main/docs';
   const target = root + '/blob/main/docs/index.html';
   const layoutUrl = root + '/_layout/main/docs/index.html';
   const styledUrl = root + '/_styled/' + sha + '/docs/index.html';
-  let plainRequests = 0, layoutRequests = 0, styledRequests = 0;
+  const seen = [];
   await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
     '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
-  await ctx.route(target, route => route.fulfill({ contentType: 'text/html', body: '<html><body>no payload</body></html>' }));
-  await ctx.route(target + '?plain=1', route => {
-    plainRequests++;
-    return route.fulfill({ contentType: 'text/html', body:
-      '<script type="application/json">{"payload":null}</script><script type="application/json">{"payload":null}</script>' });
-  });
+  await ctx.route(target, route => { seen.push('blob'); return route.fulfill({ status: 404 }); });
+  await ctx.route(target + '?plain=1', route => { seen.push('plain'); return route.fulfill({ status: 404 }); });
   await ctx.route(layoutUrl, route => {
-    layoutRequests++;
+    seen.push('layout');
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: { codeViewBlobLayoutRoute: {
       refInfo: { name: 'main', currentOid: sha }, path: 'docs/index.html',
       blob: { displayUrl: target + '?raw=true', headerInfo: { isGitLfs: false }, truncated: false }
     } } }) });
   });
   await ctx.route(styledUrl, route => {
-    styledRequests++;
+    seen.push('styled');
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: {
-      'codeViewBlobLayoutRoute.StyledBlob': { rawLines: ['<h1>Split recovered</h1>'] } } }) });
+      'codeViewBlobLayoutRoute.StyledBlob': { rawLines: ['<h1>Split primary</h1>'] } } }) });
   });
   const previewLogs = [];
   ctx.on('page', page => watchConsole(page, previewLogs));
   await tab.goto(listing);
   const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
   await page.waitForSelector('#mode:enabled');
-  await body(page).getByText('Split recovered').waitFor();
-  assert.equal(plainRequests, 1);
-  assert.equal(layoutRequests, 1);
-  assert.equal(styledRequests, 1);
+  await body(page).getByText('Split primary').waitFor();
+  assert.deepEqual(seen, ['layout', 'styled']);
   assert.equal(await page.getAttribute('#source', 'href'), target.replace('main', sha));
   const entries = await readLogs(previewLogs);
-  const recovered = entries.find(entry => entry.event === 'source.recovered');
-  assert.ok(recovered);
-  assertLog(recovered, 'source.recovered', { via: 'layout' });
+  const primary = entries.find(entry => entry.event === 'source.primary');
+  assert.ok(primary);
+  assertLog(primary, 'source.primary', { via: 'layout' });
   assert.ok(entries.some(entry => entry.event === 'preview.render' && entry.data.mode === 'local'));
+  assert.ok(!entries.some(entry => entry.event === 'source.recovered'));
   assert.ok(!entries.some(entry => entry.event === 'source.error'));
   const serialized = JSON.stringify(entries.map(entry => entry.line));
-  for (const secret of ['sample', 'demo', 'docs/index.html', '/_layout/', '/_styled/', 'Split recovered']) {
+  for (const secret of ['sample', 'demo', 'docs/index.html', '/_layout/', '/_styled/', 'Split primary']) {
     assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
   }
+});
+
+test('directory listing primary layout mismatch fails closed without blob fallback', async t => {
+  const { ctx, tab } = await setup(t);
+  const listing = root + '/tree/main/docs';
+  const target = root + '/blob/main/docs/index.html';
+  const layoutUrl = root + '/_layout/main/docs/index.html';
+  const styledUrl = root + '/_styled/' + sha + '/docs/index.html';
+  const seen = [];
+  await ctx.route(listing, route => route.fulfill({ contentType: 'text/html', body:
+    '<table><tr><td class="react-directory-row-name-cell-large-screen"><a href="' + target + '">index.html</a></td></tr></table>' }));
+  await ctx.route(layoutUrl, route => {
+    seen.push('layout');
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ payload: { codeViewBlobLayoutRoute: {
+      refInfo: { name: 'main', currentOid: sha }, path: 'docs/index.html',
+      blob: { displayUrl: 'https://github.com/other/demo/blob/main/docs/index.html?raw=true' }
+    } } }) });
+  });
+  await ctx.route(styledUrl, route => { seen.push('styled'); return route.fulfill({ status: 404 }); });
+  await ctx.route(target, route => { seen.push('blob'); return route.fulfill({ status: 404 }); });
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(listing);
+  const [page] = await Promise.all([ctx.waitForEvent('page'), tab.click('[data-local-html-preview]')]);
+  await page.waitForSelector('#retry:visible');
+  await page.waitForTimeout(100);
+  assert.deepEqual(seen, ['layout']);
+  assert.match(await page.innerText('#notice'), /GitHub did not provide complete source for this revision\./);
+  const entries = await readLogs(previewLogs);
+  const errors = entries.filter(entry => entry.event === 'source.error');
+  assert.equal(errors.length, 1);
+  assertLog(errors[0], 'source.error', { code: 'incomplete', reason: 'repo', stage: 'layout' });
+  assert.ok(!entries.some(entry => entry.event === 'source.primary'));
+  assert.ok(!entries.some(entry => entry.event === 'source.recovered'));
+  const serialized = JSON.stringify(entries.map(entry => entry.line));
+  for (const secret of ['sample', 'demo', 'docs/index.html', 'other/demo', 'https://']) {
+    assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
+  }
+});
+
+test('embedded source in an open blob tab uses zero network requests', async t => {
+  const { ctx, tab, requests } = await setup(t);
+  const previewLogs = [];
+  ctx.on('page', page => watchConsole(page, previewLogs));
+  await tab.goto(source);
+  const before = requests.length;
+  const page = await open(ctx, tab);
+  await body(page).getByText('Report').waitFor();
+  await page.waitForTimeout(100);
+  assert.deepEqual(requests.slice(before), []);
+  const entries = await readLogs(previewLogs);
+  assert.ok(entries.some(entry => entry.event === 'source.loaded' && entry.data.via === 'tab'));
+  assert.ok(!entries.some(entry => entry.event === 'source.primary'));
+  assert.ok(!entries.some(entry => entry.event === 'source.recovered'));
+  assert.ok(!entries.some(entry => entry.event === 'source.error'));
 });
