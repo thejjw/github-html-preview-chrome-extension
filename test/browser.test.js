@@ -49,6 +49,49 @@ async function open(ctx, tab) {
   return page;
 }
 
+function watchConsole(target, sink) {
+  target.on('console', message => {
+    const args = message.args();
+    if (!args.length) { sink.push(Promise.resolve({ text: message.text(), values: [] })); return; }
+    sink.push(Promise.all(args.map(arg => arg.jsonValue().catch(() => null)))
+      .then(values => ({ text: message.text(), values })));
+  });
+}
+
+async function readLogs(sink) {
+  const entries = await Promise.all(sink);
+  return entries.filter(entry => typeof entry.values[0] === 'string' && entry.values[0].startsWith('[GHPreview]'));
+}
+
+async function watchWorker(worker) {
+  await worker.evaluate(() => {
+    globalThis.__ghLogs = [];
+    for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
+      const original = console[level].bind(console);
+      console[level] = (...args) => {
+        try {
+          globalThis.__ghLogs.push(args.map(arg => typeof arg === 'string' || typeof arg === 'number' || typeof arg === 'boolean'
+            ? arg : JSON.parse(JSON.stringify(arg))));
+        } catch { globalThis.__ghLogs.push([String(args[0])]); }
+        original(...args);
+      };
+    }
+  });
+}
+
+async function workerLogs(worker) {
+  return (await worker.evaluate(() => globalThis.__ghLogs || []))
+    .filter(args => typeof args[0] === 'string' && args[0].startsWith('[GHPreview]'));
+}
+
+async function waitWorkerEnabled(worker, expected) {
+  for (let i = 0; i < 50; i++) {
+    if (await worker.evaluate(() => GHPreviewLog.isEnabled()) === expected) return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw Error('worker logging state did not change');
+}
+
 async function setup(t, pregranted = false) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'github-html-preview-'));
   const folder = path.join(temp, 'extension');
@@ -309,6 +352,8 @@ test('shared comparisons require a click; presentation controls never grant trus
   await page.click('summary');
   const [options] = await Promise.all([ctx.waitForEvent('page'), page.click('#options')]);
   await options.waitForSelector('#settings:visible');
+  assert.equal(await options.isChecked('#debugLogging'), true);
+  assert.match(await options.locator('label:has(#debugLogging)').innerText(), /Write debug logs to console/);
   await options.selectOption('#language', 'ko');
   await options.selectOption('#theme', 'dark');
   await options.fill('#width', '414');
@@ -319,6 +364,7 @@ test('shared comparisons require a click; presentation controls never grant trus
   assert.match(await options.innerText('#presets'), /Narrow/);
   await options.reload();
   await options.waitForSelector('html[lang=ko]');
+  assert.match(await options.locator('label:has(#debugLogging)').innerText(), /콘솔에 디버그 로그 기록/);
   assert.equal(await options.inputValue('#width'), '414');
   if (process.env.PREVIEW_SHOTS) await options.screenshot({ path: path.join(process.env.PREVIEW_SHOTS, 'options.png') });
   await ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.set({
@@ -329,6 +375,7 @@ test('shared comparisons require a click; presentation controls never grant trus
   assert.equal(await options.inputValue('#width'), '');
   assert.equal(await options.inputValue('#zoom'), '100');
   assert.equal(await options.inputValue('#layout'), 'split');
+  assert.equal(await options.isChecked('#debugLogging'), true);
   assert.equal(await options.locator('.preset').count(), 0);
 });
 
@@ -628,4 +675,131 @@ test('pre-granted host fixture loads pinned styles without scripts and resolves 
   assert.equal(await page.locator('section').count(), 2, JSON.stringify([requests, await page.locator('aside').innerText()]));
   await body(page).getByText('Gist').waitFor();
   assert.equal(await page.locator('.band>a').first().getAttribute('href'), 'https://gist.github.com/sample/abcd1234/' + old + '#file-example-html');
+});
+
+test('debug logging defaults on with structured, privacy-safe events', async t => {
+  const { ctx, tab, deny } = await setup(t);
+  const logs = [];
+  ctx.on('page', page => watchConsole(page, logs));
+  watchConsole(tab, logs);
+  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
+  await watchWorker(worker);
+  await tab.goto(source);
+  const page = await open(ctx, tab);
+  await page.waitForSelector('#mode:enabled');
+  await page.waitForTimeout(100);
+  await page.click('summary');
+  await page.click('#reload');
+  await page.waitForSelector('#mode:enabled');
+  deny('main');
+  await page.click('#latest');
+  await page.waitForSelector('#retry:visible');
+  await page.waitForSelector('#mode:enabled');
+  deny('');
+  await page.click('#retry');
+  await page.waitForSelector('#mode:enabled');
+  await page.waitForTimeout(150);
+  const entries = await readLogs(logs);
+  const names = entries.map(entry => entry.values[0]);
+  for (const expected of [
+    '[GHPreview] content.init',
+    '[GHPreview] preferences.load',
+    '[GHPreview] preview.session',
+    '[GHPreview] preview.render',
+    '[GHPreview] preview.navigate',
+    '[GHPreview] preview.pane.ready',
+    '[GHPreview] source.loaded'
+  ]) assert.ok(names.includes(expected), expected + ' missing from ' + names.join(', '));
+  assert.ok(entries.some(entry => entry.values[0] === '[GHPreview] preview.navigate' &&
+    entry.values[1]?.ok === false && entry.values[1]?.code === 'access'), JSON.stringify(entries));
+  const serialized = JSON.stringify(entries);
+  for (const secret of ['sample', 'demo', 'docs/index.html', 'https://', 'Report', 'Original', 'aaaaaaaa', 'token', '<h1', 'Failed to fetch']) {
+    assert.ok(!serialized.includes(secret), 'leaked ' + secret + ': ' + serialized);
+  }
+  const wlogs = await workerLogs(worker);
+  const wnames = wlogs.map(args => args[0]);
+  for (const expected of [
+    '[GHPreview] background.message',
+    '[GHPreview] background.session.open',
+    '[GHPreview] background.session.save',
+    '[GHPreview] background.rules'
+  ]) assert.ok(wnames.includes(expected), expected + ' missing from ' + wnames.join(', '));
+  const workerSerialized = JSON.stringify(wlogs);
+  for (const secret of ['sample', 'demo', 'docs/index.html', 'https://', 'Report', 'Original', 'aaaaaaaa', 'token']) {
+    assert.ok(!workerSerialized.includes(secret), 'worker leaked ' + secret + ': ' + workerSerialized);
+  }
+});
+
+test('debug logging can be saved off without early logs and switched live across open contexts', async t => {
+  const { ctx, tab } = await setup(t);
+  const logs = [];
+  ctx.on('page', page => watchConsole(page, logs));
+  watchConsole(tab, logs);
+  const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
+  await watchWorker(worker);
+  await tab.goto(source);
+  const page = await open(ctx, tab);
+  await page.waitForSelector('#mode:enabled');
+  await page.waitForTimeout(100);
+  const initial = await readLogs(logs);
+  assert.ok(initial.some(entry => entry.values[0] === '[GHPreview] content.init'));
+  assert.ok(initial.some(entry => entry.values[0] === '[GHPreview] preview.render'));
+  assert.ok((await workerLogs(worker)).some(args => args[0] === '[GHPreview] background.session.open'));
+  const base = page.url().replace(/\/preview\.html.*$/, '');
+  const options = await ctx.newPage();
+  watchConsole(options, logs);
+  await options.goto(base + '/options.html');
+  await options.waitForSelector('#settings:visible');
+  assert.equal(await options.isChecked('#debugLogging'), true);
+  await options.uncheck('#debugLogging');
+  await options.click('.primary');
+  await options.waitForFunction(async () => (await chrome.storage.local.get('display')).display?.debugLogging === false);
+  await page.waitForFunction(() => !GHPreviewLog.isEnabled());
+  await waitWorkerEnabled(worker, false);
+  await page.waitForTimeout(100);
+  logs.length = 0;
+  await worker.evaluate(() => { globalThis.__ghLogs = []; });
+  await page.evaluate(() => document.getElementById('reload').click());
+  await page.waitForSelector('#mode:enabled');
+  await tab.evaluate(() => {
+    history.pushState(null, '', '/sample/demo/blob/main/other/index.html');
+    document.dispatchEvent(new Event('turbo:load'));
+  });
+  const optionsOff = await ctx.newPage();
+  watchConsole(optionsOff, logs);
+  await optionsOff.goto(base + '/options.html');
+  await optionsOff.waitForSelector('#settings:visible');
+  assert.equal(await optionsOff.isChecked('#debugLogging'), false);
+  const freshTab = await ctx.newPage();
+  watchConsole(freshTab, logs);
+  await freshTab.goto(source);
+  const freshPromise = ctx.waitForEvent('page');
+  await freshTab.click('[data-local-html-preview]');
+  const freshPage = await freshPromise;
+  await freshPage.waitForSelector('#mode:enabled');
+  await freshPage.waitForTimeout(200);
+  assert.deepEqual(await readLogs(logs), []);
+  assert.deepEqual(await workerLogs(worker), []);
+  await options.check('#debugLogging');
+  await options.click('.primary');
+  await options.waitForFunction(async () => (await chrome.storage.local.get('display')).display?.debugLogging === true);
+  await page.waitForFunction(() => GHPreviewLog.isEnabled());
+  await waitWorkerEnabled(worker, true);
+  await page.waitForTimeout(100);
+  await worker.evaluate(() => { globalThis.__ghLogs = []; });
+  await page.evaluate(() => document.getElementById('reload').click());
+  await page.waitForSelector('#mode:enabled');
+  await tab.evaluate(() => {
+    history.pushState(null, '', '/sample/demo/blob/main/other/two.html');
+    document.dispatchEvent(new Event('turbo:load'));
+  });
+  await page.waitForTimeout(200);
+  const resumed = await readLogs(logs);
+  const names = resumed.map(entry => entry.values[0]);
+  assert.ok(names.includes('[GHPreview] preview.navigate'), names.join(', '));
+  assert.ok(names.includes('[GHPreview] content.navigate'), names.join(', '));
+  assert.ok(names.includes('[GHPreview] preferences.save'), names.join(', '));
+  const wnames = (await workerLogs(worker)).map(args => args[0]);
+  assert.ok(wnames.includes('[GHPreview] background.message'), wnames.join(', '));
+  assert.ok(wnames.includes('[GHPreview] background.session.save'), wnames.join(', '));
 });

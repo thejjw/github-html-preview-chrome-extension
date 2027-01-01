@@ -3,10 +3,20 @@
 (() => {
   'use strict';
   const core = GitHubHtmlPreview, t = previewMessage;
+  const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
+  const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
+  globalThis.GHPreviewLog?.init();
   const marker = 'data-local-html-preview';
   let scheduled = false;
   let previous = '', shared = '';
   let diff;
+
+  function pageKind() {
+    if (core.parseBlobUrl(location.href)) return 'blob';
+    if (/\/(pull\/\d+|commit\/|compare\/)/.test(location.pathname)) return 'diff';
+    if (/^\/[^/]+\/[^/]+\/?(?:tree\/.*)?$/.test(location.pathname)) return 'listing';
+    return 'other';
+  }
 
   async function open(url, before, button) {
     if (button?.disabled) return;
@@ -14,8 +24,10 @@
     try {
       const result = await chrome.runtime.sendMessage({ type: 'OPEN', url, before,
         files: diff ? [...diff.rows.values()] : [], revision: diff?.head, base: diff?.base, headRepo: diff?.headRepo });
-      if (!result?.ok) throw Error();
-    } catch {
+      if (!result?.ok) throw Error('unavailable');
+      log('content.open', { ok: true });
+    } catch (error) {
+      log('content.open', { ok: false, code: errorCode(error) });
       const notice = document.createElement('span');
       notice.setAttribute('role', 'alert');
       notice.textContent = t('unavailable');
@@ -79,6 +91,7 @@
   function reconcile() {
     scheduled = false;
     if (previous !== location.pathname) {
+      if (previous) log('content.navigate', { page: pageKind() });
       previous = location.pathname;
       document.querySelectorAll('[' + marker + ']').forEach(el => el.remove());
       document.querySelector('[data-compare-page]')?.remove();
@@ -116,6 +129,7 @@
   for (const event of ['turbo:load', 'turbo:render', 'soft-nav:end']) document.addEventListener(event, schedule);
   for (const event of ['popstate', 'hashchange']) window.addEventListener(event, schedule);
   new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  log('content.init', { page: pageKind() });
   schedule();
 
   // One port per request: closing the preview or canceling aborts the same-origin transfer.
@@ -127,6 +141,7 @@
       port.onMessage.removeListener(accept);
       const { signal } = controller;
       const timer = setTimeout(() => controller.abort(Error('timeout')), 18000);
+      const type = ['SOURCE', 'PR_HEAD', 'DIFF'].includes(message?.type) ? message.type : 'OTHER';
       let response;
       try {
         if (message.type === 'PR_HEAD') {
@@ -139,16 +154,20 @@
           let result;
           if (message.initial && page.sourceUrl === core.parseBlobUrl(location.href)?.sourceUrl) {
             const texts = Array.from(document.querySelectorAll('script[data-target="react-app.embeddedData"]'), n => n.textContent);
-            try { result = core.extractSource(texts, page); } catch { /* Fetch fresh after a soft navigation. */ }
+            try { result = core.extractSource(texts, page); }
+            catch (error) { log('content.error', { area: 'extract', code: errorCode(error) }); /* Fetch fresh after a soft navigation. */ }
           }
           response = { result: result || await core.fetchSource(page.sourceUrl, signal) };
         }
       } catch (error) {
         const code = signal.reason?.message || error.message;
-        response = { error: ['timeout','large','empty','binary','incomplete','unavailable','prFailed'].includes(code) ? code : 'access' };
+        const reason = ['timeout','large','empty','binary','incomplete','unavailable','prFailed'].includes(code) ? code : 'access';
+        response = { error: reason };
       } finally { clearTimeout(timer); }
+      const logCode = signal.aborted && response.error !== 'timeout' ? 'aborted' : response.error;
+      log('content.source', { type, ok: !response.error, code: logCode });
       if (!signal.aborted || response.error === 'timeout') {
-        try { port.postMessage(response); } catch { /* The caller closed while parsing. */ }
+        try { port.postMessage(response); } catch (error) { log('content.error', { area: 'port', code: errorCode(error) }); /* The caller closed while parsing. */ }
       }
     }
     port.onMessage.addListener(accept);

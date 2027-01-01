@@ -3,6 +3,7 @@
 (() => {
   'use strict';
   const t = preferences.message;
+  const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
   const allowed = new Set(['scriptsOff', 'blocked', 'unsupported', 'budget', 'redirect', 'missing', 'assetLarge', 'permission', 'timeout', 'access']);
   const frames = new Map();
 
@@ -100,8 +101,16 @@
         clearTimeout(timer);
         read = null;
         Object.assign(view, { metadata: data.metadata, links: data.links, sources: data.sources, external: data.external, skipped: data.skipped });
+        const values = [...entries.values()];
+        log('preview.pane.ready', { mode,
+          loaded: values.filter(item => item.state === 'loaded').length,
+          cached: values.filter(item => item.state === 'loaded' && item.cached).length,
+          failures: view.count });
         resolve(view);
-      } else if (data?.type === 'INVALID') reject(Error('invalid'));
+      } else if (data?.type === 'INVALID') {
+        log('preview.pane.invalid', { mode });
+        reject(Error('invalid'));
+      }
       else if (data?.type === 'FAIL' && typeof data.url === 'string') record(data.url, allowed.has(data.reason) ? data.reason : 'unknown');
       else if (data?.type === 'SCROLL' && mode === 'active' && !view.scrolling) {
         view.scrolling = true;

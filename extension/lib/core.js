@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Jaewoo Jeon (@thejjw)
 (function (root) {
   'use strict';
+  const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
+  const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
   const MAX_HTML_BYTES = 5 * 1024 * 1024;
   const SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
   const HTML = /\.x?html?$|\.htm$/i;
@@ -42,7 +44,7 @@
   function extractSource(texts, page) {
     for (const text of texts) {
       let data;
-      try { data = JSON.parse(text).payload; } catch { continue; }
+      try { data = JSON.parse(text).payload; } catch { log('source.error', { code: 'invalid' }); continue; }
       const layout = data?.codeViewLayoutRoute || data;
       const file = data?.codeViewBlobLayoutRoute || data;
       const repo = layout?.repo, path = file?.path, ref = file?.refInfo, blob = file?.blob;
@@ -72,23 +74,30 @@
 
   /** Bound actual downloaded bytes, including decoded compressed responses. */
   async function download(url, signal, limit, charge = () => {}) {
-    const options = { credentials: 'include', cache: 'no-store', referrerPolicy: 'no-referrer', signal };
-    const response = await fetch(url, options);
-    // Retry only explicit transient responses, before reading a body. Never retry access denials.
-    if ([429, 500, 502, 503, 504].includes(response.status)) {
-      const retry = response.headers.get('Retry-After');
-      const wait = retry === null ? 350 : /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
-      await response.body?.cancel();
-      if (!Number.isFinite(wait) || wait > 3000) throw Error('unavailable');
-      await new Promise((resolve, reject) => {
-        signal?.throwIfAborted();
-        const abort = () => { clearTimeout(timer); reject(signal.reason); };
-        const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, Math.max(100, wait));
-        signal?.addEventListener('abort', abort, { once: true });
-      });
-      return readResponse(await fetch(url, options), limit, charge);
+    try {
+      const options = { credentials: 'include', cache: 'no-store', referrerPolicy: 'no-referrer', signal };
+      const response = await fetch(url, options);
+      // Retry only explicit transient responses, before reading a body. Never retry access denials.
+      if ([429, 500, 502, 503, 504].includes(response.status)) {
+        const retry = response.headers.get('Retry-After');
+        const wait = retry === null ? 350 : /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+        await response.body?.cancel();
+        if (!Number.isFinite(wait) || wait > 3000) throw Error('unavailable');
+        await new Promise((resolve, reject) => {
+          signal?.throwIfAborted();
+          const abort = () => { clearTimeout(timer); reject(signal.reason); };
+          const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, Math.max(100, wait));
+          signal?.addEventListener('abort', abort, { once: true });
+        });
+        log('fetch.retry', { status: response.status });
+        return await readResponse(await fetch(url, options), limit, charge);
+      }
+      return await readResponse(response, limit, charge);
+    } catch (error) {
+      const code = errorCode(error);
+      if (code !== 'aborted') log('fetch.error', { code });
+      throw error;
     }
-    return readResponse(response, limit, charge);
   }
 
   async function readResponse(response, limit, charge) {
@@ -138,7 +147,7 @@
     }
     for (const [, text] of html.matchAll(/<script\b[^>]*data-target=["']react-app\.embeddedData["'][^>]*>([\s\S]*?)<\/script>/gi)) {
       let data;
-      try { data = JSON.parse(text).payload; } catch { continue; }
+      try { data = JSON.parse(text).payload; } catch { log('source.error', { code: 'invalid' }); continue; }
       const info = pullMetadata(data, pr);
       if (info) heads.add(info.head);
     }

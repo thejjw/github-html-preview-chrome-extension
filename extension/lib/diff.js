@@ -3,6 +3,7 @@
 (() => {
   'use strict';
   const core = GitHubHtmlPreview;
+  const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
   const safe = path => typeof path === 'string' && path.length <= 1024 && !/[\\\x00-\x1f]/.test(path) &&
     path.split('/').every(s => s && s !== '.' && s !== '..');
   const changes = { add: 'added', added: 'added', addition: 'added', delete: 'deleted', removed: 'deleted',
@@ -16,7 +17,7 @@
     const entries = new Map(), range = {}, owners = new Set();
     for (const toc of document.querySelectorAll('details-menu[src*="/show_toc?"]')) {
       let url;
-      try { url = new URL(toc.getAttribute('src'), location.origin); } catch { continue; }
+      try { url = new URL(toc.getAttribute('src'), location.origin); } catch { log('content.error', { area: 'diff', code: 'invalid' }); continue; }
       const pr = location.pathname.match(/^\/[^/]+\/[^/]+\/pull\/\d+/)?.[0];
       if (url.origin === location.origin && (!pr || url.pathname.toLowerCase() === pr.toLowerCase() + '/show_toc')) {
         const base = url.searchParams.get('sha1'), head = url.searchParams.get('sha2');
@@ -32,7 +33,7 @@
       let cached = payloads.get(node);
       if (!cached || cached.text !== text) {
         cached = { text };
-        try { cached.data = JSON.parse(text).payload; } catch { /* Not a GitHub data payload. */ }
+        try { cached.data = JSON.parse(text).payload; } catch { log('content.error', { area: 'diff', code: 'invalid' }); /* Not a GitHub data payload. */ }
         payloads.set(node, cached);
       }
       const info = core.pullMetadata(cached.data, location.origin + location.pathname.split('/').slice(0, 5).join('/'));

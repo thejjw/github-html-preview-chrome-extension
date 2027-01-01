@@ -3,7 +3,10 @@
 (async () => {
   'use strict';
   const el = id => document.getElementById(id), t = preferences.message;
-  const keys = ['language', 'theme', 'layout', 'width', 'height', 'zoom', 'reuse', 'outline', 'diagnostics', 'compact'];
+  const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
+  const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
+  globalThis.GHPreviewLog?.init();
+  const keys = ['language', 'theme', 'layout', 'width', 'height', 'zoom', 'reuse', 'outline', 'diagnostics', 'debugLogging', 'compact'];
   let presets;
   function list() {
     el('presets').replaceChildren(...presets.map(({ name, width, height }, i) => {
@@ -28,8 +31,9 @@
     presets = [...prefs.presets];
     list();
   }
-  try { fill(await preferences.load()); }
-  catch {
+  try { fill(await preferences.load()); log('preferences.load', { ok: true }); }
+  catch (error) {
+    log('preferences.load', { ok: false, code: errorCode(error) });
     preferences.translate(el('recover'));
     el('recover').hidden = false;
     el('retry').onclick = () => location.reload();
@@ -58,8 +62,14 @@
     }
     try {
       await chrome.storage.local.set({ display, reuse: el('reuse').checked });
+      // Apply the new logging preference here before writing the save event.
+      globalThis.GHPreviewLog?.setEnabled(display.debugLogging !== false);
       fill(await preferences.load());
       el('result').textContent = t('saved');
-    } catch { el('result').textContent = t('saveError'); }
+      log('preferences.save', { ok: true });
+    } catch (error) {
+      el('result').textContent = t('saveError');
+      log('preferences.save', { ok: false, code: errorCode(error) });
+    }
   };
 })();

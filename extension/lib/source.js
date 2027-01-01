@@ -3,6 +3,8 @@
 (() => {
   'use strict';
   const core = GitHubHtmlPreview;
+  const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
+  const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
   const gistOrigins = ['https://gist.github.com/*', 'https://gist.githubusercontent.com/*'];
 
   // Gist raw file hashes and revision hashes are different. Pin the page to its archive revision.
@@ -38,7 +40,10 @@
     signal.throwIfAborted();
     return new Promise((resolve, reject) => {
       const port = chrome.tabs.connect(origin, { name: 'preview-source', frameId: 0 });
+      let settled = false;
       function done(value, error) {
+        if (settled) return;
+        settled = true;
         signal.removeEventListener('abort', cancel);
         port.disconnect();
         if (error) reject(error);
@@ -49,28 +54,47 @@
       port.onDisconnect.addListener(() => {
         // No receiver after extension reload or when the original tab was closed.
         void chrome.runtime.lastError;
+        if (!settled) log('source.fallback', { via: 'fetch', reason: 'port' });
         done(null);
       });
-      port.onMessage.addListener(({ result, error }) =>
-        done(result, error && error !== 'access' ? Error(error) : null));
+      port.onMessage.addListener(({ result, error }) => {
+        if (!settled && error === 'access') log('source.fallback', { via: 'fetch', reason: 'access' });
+        done(result, error && error !== 'access' ? Error(error) : null);
+      });
       port.postMessage(message);
     });
   }
   /** Prefer the signed-in tab and fall back to host-authorized fetch if it has closed. */
   async function load(value, origin, initial, signal) {
-    const page = core.parseBlobUrl(value);
-    if (!page) throw Error('unavailable');
-    if (page.gist) return getGist(page, signal);
-    const source = await request(origin, { type: 'SOURCE', url: page.sourceUrl, initial }, signal);
-    signal.throwIfAborted();
-    if (!source) return core.fetchSource(page.sourceUrl, signal);
-    // Never accept a fetch base from a content script.
-    if (!core.SHA.test(source.sha) || !page.target.endsWith('/' + source.path) ||
-        (review.pinned(page) && page.target !== source.sha + '/' + source.path)) throw Error('incomplete');
-    const { sha, path } = source;
-    return { ...page, sha, path, html: core.validateHtml(source.html),
-      pinned: page.base + '/blob/' + sha + '/' + core.encodePath(path),
-      rawRoot: 'https://raw.githubusercontent.com/' + page.owner + '/' + page.repo + '/' + sha + '/' };
+    try {
+      const page = core.parseBlobUrl(value);
+      if (!page) throw Error('unavailable');
+      if (page.gist) {
+        const result = await getGist(page, signal);
+        log('source.loaded', { via: 'gist' });
+        return result;
+      }
+      const source = await request(origin, { type: 'SOURCE', url: page.sourceUrl, initial }, signal);
+      signal.throwIfAborted();
+      if (!source) {
+        const result = await core.fetchSource(page.sourceUrl, signal);
+        log('source.loaded', { via: 'fetch' });
+        return result;
+      }
+      // Never accept a fetch base from a content script.
+      if (!core.SHA.test(source.sha) || !page.target.endsWith('/' + source.path) ||
+          (review.pinned(page) && page.target !== source.sha + '/' + source.path)) throw Error('incomplete');
+      const { sha, path } = source;
+      const result = { ...page, sha, path, html: core.validateHtml(source.html),
+        pinned: page.base + '/blob/' + sha + '/' + core.encodePath(path),
+        rawRoot: 'https://raw.githubusercontent.com/' + page.owner + '/' + page.repo + '/' + sha + '/' };
+      log('source.loaded', { via: 'tab' });
+      return result;
+    } catch (error) {
+      const code = errorCode(error);
+      if (code !== 'aborted') log('source.error', { code });
+      throw error;
+    }
   }
   /** Check the original PR, never a URL supplied by previewed content. */
   async function checkRevision({ pr, origin }, signal) {

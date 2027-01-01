@@ -3,12 +3,15 @@
 (async () => {
   'use strict';
   const core = GitHubHtmlPreview, t = preferences.message;
+  const log = (event, meta) => globalThis.GHPreviewLog?.log(event, meta);
+  const errorCode = error => globalThis.GHPreviewLog?.code(error) ?? 'unknown';
+  globalThis.GHPreviewLog?.init();
   const el = id => document.getElementById(id);
   const raw = { origins: ['https://raw.githubusercontent.com/*'] };
   const choice = el('choice'), form = choice.querySelector('form');
   let prefs;
-  try { prefs = await preferences.load(); }
-  catch { prefs = preferences.defaults; preferences.translate(document); }
+  try { prefs = await preferences.load(); log('preferences.load', { ok: true }); }
+  catch (error) { log('preferences.load', { ok: false, code: errorCode(error) }); prefs = preferences.defaults; preferences.translate(document); }
   const trail = [], forward = [], visited = new Map();
   const inspector = createInspector(copy, async (px, second) => {
     if (pending) return;
@@ -19,8 +22,10 @@
     }
     viewport.setWidth(px, second);
   });
-  const drafts = reviewDrafts(dirty => worker('DRAFT', { dirty }).catch(() => status(t('saveError'))),
-    copy, target => navigate(target, 'link'), () => { if (current()) updateQueue(); });
+  const drafts = reviewDrafts(dirty => worker('DRAFT', { dirty }).catch(error => {
+    log('preview.error', { area: 'draft', code: errorCode(error) });
+    status(t('saveError'));
+  }), copy, target => navigate(target, 'link'), () => { if (current()) updateQueue(); });
   const sites = new Map();
   let candidates = [];
   let session, viewport, panes = [], dual = false, pending, retry, activeShare;
@@ -54,7 +59,7 @@
   async function copy(value) {
     const notice = el('notice'), previous = notice.textContent, hidden = notice.parentElement.hidden;
     try { await navigator.clipboard.writeText(value); notice.textContent = t('copied'); }
-    catch { notice.textContent = t('copyError'); }
+    catch (error) { log('preview.error', { area: 'clipboard', code: errorCode(error) }); notice.textContent = t('copyError'); }
     notice.parentElement.hidden = false;
     const result = notice.textContent;
     setTimeout(() => {
@@ -158,14 +163,19 @@
     form.onsubmit = async () => {
       const op = begin();
       try {
-        if (!await chrome.permissions.request(raw)) throw Error('permission');
+        const granted = await chrome.permissions.request(raw);
+        log('preview.permission', { scope: 'raw', granted });
+        if (!granted) throw Error('permission');
         op.signal.throwIfAborted();
         const next = panes.map(v => v.mode === 'repo' && !v.denied ? v : stage(op, v.file, 'repo', v.side));
         await Promise.all(next.map(v => v.ready));
         op.signal.throwIfAborted();
         commit(next, false, inspector.anchor());
         finish(op, '');
-      } catch (error) { failed(op, error, pairAssets); }
+      } catch (error) {
+        log('preview.error', { area: 'pair', code: errorCode(error) });
+        failed(op, error, pairAssets);
+      }
     };
   }
   function controls() {
@@ -268,6 +278,7 @@
     visited.set(file.pinned, { ...position(), label: file.path + ' @ ' + short(file) });
     if (visited.size > 100) visited.delete(visited.keys().next().value);
     el('announce').textContent = t('noticeReady') + ' · ' + el('source').title + ' · ' + panes.map(p => t(p.mode)).join(', ');
+    log('preview.render', { panes: panes.length, dual, compare: panes.length === 2 && !dual, mode: panes.at(-1)?.mode || 'local' });
   }
   function needsRaw(file) {
     for (const [tag] of file.html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
@@ -282,10 +293,11 @@
   // One staging lifetime per operation. Live frames stay attached, with their own permission state.
   function begin() {
     if (pending) {
+      log('preview.cancel', { area: 'operation' });
       pending.abort();
       retainAssets(panes);
       // A staged Active frame can have installed tab-wide rules before it is visible.
-      rules(panes).catch(() => {});
+      rules(panes).catch(error => log('preview.error', { area: 'rules', code: errorCode(error) }));
     }
     const op = new AbortController();
     pending = op;
@@ -303,7 +315,7 @@
     if (pending !== op) return;
     op.abort();
     retainAssets(panes);
-    rules(panes).catch(() => {});
+    rules(panes).catch(error => log('preview.error', { area: 'rules', code: errorCode(error) }));
     const kept = current() ? ' · ' + t('retained') + ' ' + short(current()) : '';
     finish(op, message(error) + (error.message === 'gist' ? '' : kept), action);
   }
@@ -320,6 +332,7 @@
     controls();
     try {
       const granted = Boolean(await permission);
+      if (permission) log('preview.permission', { scope: 'raw', granted });
       op.signal.throwIfAborted();
       if (mode === 'repo' && !granted) throw Error('permission');
       const useRules = mode === 'active' && granted;
@@ -332,15 +345,18 @@
       op.signal.throwIfAborted();
       if (view.mode === 'repo' && mode === 'repo' && lostAssets(view, replacement)) {
         op.abort();
+        log('preview.mode', { mode, ok: false, code: 'kept' });
         finish(op, t('keepOld'), () => switchMode(view, 'repo', chrome.permissions.request(raw)));
         return;
       }
       const focused = view.band.contains(document.activeElement);
       commit(panes.map(p => p === view ? replacement : p), dual, inspector.anchor());
       finish(op, '');
+      log('preview.mode', { mode, ok: true });
       if (focused || document.activeElement === document.body) replacement.band.querySelector('select').focus();
       await rules(panes);
     } catch (error) {
+      log('preview.mode', { mode, ok: false, code: errorCode(error) });
       failed(op, error, () => mode === 'local' ? switchMode(view, mode) : consent(view, mode));
     }
   }
@@ -375,6 +391,7 @@
         catch (error) {
           op.signal.throwIfAborted();
           if (before() && ['reload','fresh','latest'].includes(kind)) throw error;
+          log('preview.error', { area: 'compare', code: errorCode(error) });
           problem = error.message === 'gist' ? 'gist' : 'noBase';
         }
       }
@@ -393,6 +410,7 @@
       op.signal.throwIfAborted();
       if (reload && next.some((v,i) => v.mode === 'repo' && panes[i]?.mode === 'repo' && lostAssets(panes[i], v))) {
         op.abort();
+        log('preview.navigate', { action: kind, ok: false, code: 'kept' });
         finish(op, t('keepOld'), attempt);
         return;
       }
@@ -416,8 +434,12 @@
       let text = problem ? t(problem) : next.some(v => v.skipped) && el('guidance').hidden ? t('skipped') : '';
       if (kind === 'latest' && !problem) text = previous.sha === file.sha ? t('fresh') : t('updated') + ': ' + short(previous) + ' → ' + short(file);
       finish(op, text, problem ? attempt : undefined);
+      log('preview.navigate', { action: kind, ok: !problem, code: problem || undefined });
       await rules(panes);
-    } catch (error) { failed(op, error, attempt); }
+    } catch (error) {
+      log('preview.navigate', { action: kind, ok: false, code: errorCode(error) });
+      failed(op, error, attempt);
+    }
   }
   function choose(kind, title, explanation, hosts = []) {
     el('question').textContent = title;
@@ -461,8 +483,12 @@
       session.before = '';
       commit([panes.at(-1)], false, inspector.anchor());
       finish(op, '');
+      log('preview.compare', { ok: true });
       await rules(panes);
-    } catch (error) { failed(op, error, closeComparison); }
+    } catch (error) {
+      log('preview.compare', { ok: false, code: errorCode(error) });
+      failed(op, error, closeComparison);
+    }
   }
   el('dismiss').onclick = closeComparison;
   async function compare(url, typed) {
@@ -481,9 +507,11 @@
       activeShare = null;
       commit([earlier, panes.at(-1)], false, heading);
       finish(op, '');
+      log('preview.compare', { ok: true });
       await rules(panes);
     } catch (error) {
       if (pending !== op) return;
+      log('preview.compare', { ok: false, code: errorCode(error) });
       op.abort();
       finish(op, error.message === 'gist' ? t('gist') : t('compareError'), () => compare(url, typed));
       if (error.message !== 'gist') askCompare(typed, t('compareError'));
@@ -521,29 +549,36 @@
       op.signal.throwIfAborted();
       commit([panes[0], extra], true, inspector.anchor());
       finish(op, '');
-    } catch (error) { failed(op, error, el('dual').onclick); }
+    } catch (error) {
+      log('preview.error', { area: 'dual', code: errorCode(error) });
+      failed(op, error, el('dual').onclick);
+    }
   };
   el('reload').onclick = () => navigate(position(), 'reload');
   el('latest').onclick = () => navigate({ ...position(), url: session.source }, 'latest');
   el('retry').onclick = () => retry?.();
   el('stop').onclick = () => {
     const op = pending;
+    log('preview.cancel', { area: 'user' });
     op.abort();
     retainAssets(panes);
-    rules(panes).catch(() => {});
+    rules(panes).catch(error => log('preview.error', { area: 'rules', code: errorCode(error) }));
     finish(op, t('canceled'), current() ? undefined : () =>
       navigate({ url: session.pinned || session.source, source: session.source, before: session.before }));
   };
   el('shared').onclick = () => compare(activeShare.before, activeShare.before);
   el('gist').onclick = async () => {
     const action = retry;
-    if (await chrome.permissions.request({ origins: previewSource.gistOrigins })) action?.();
+    const granted = await chrome.permissions.request({ origins: previewSource.gistOrigins });
+    log('preview.permission', { scope: 'gist', granted });
+    if (granted) action?.();
   };
   el('pages').onchange = event => {
     if (!event.target.value) return;
     const link = panes.at(-1).links[event.target.selectedIndex - 1];
     const target = review.follow(current(), before(), session.source, link.path);
-    try { target.heading = decodeURIComponent(link.hash.slice(1)); } catch { target.heading = ''; }
+    try { target.heading = decodeURIComponent(link.hash.slice(1)); }
+    catch (error) { log('preview.error', { area: 'link', code: 'invalid' }); target.heading = ''; }
     if (!before() && session.before && !dual) {
       const page = core.parseBlobUrl(session.before);
       if (review.pinned(page) && !page.gist) target.before = page.base + '/blob/' + core.splitTarget(page).revision + '/' + core.encodePath(link.path);
@@ -597,7 +632,11 @@
         updateQueue();
       }
       el('prStatus').textContent = partial ? t('partial') : files.length ? t('allFiles') + ': ' + files.length : t('none');
-    } catch { el('prStatus').textContent = t('prFailed'); }
+      log('preview.discover', { ok: true, files: files.length, partial: Boolean(partial) });
+    } catch (error) {
+      log('preview.discover', { ok: false, files: 0, partial: false, code: errorCode(error) });
+      el('prStatus').textContent = t('prFailed');
+    }
     finally { el('discover').disabled = false; }
   };
   el('prCheck').onclick = async () => {
@@ -613,7 +652,11 @@
       ]);
       el('prStatus').textContent = sha === session.revision ? t('prSame') :
         session.revision.slice(0, 8) + ' → ' + sha.slice(0, 8) + ' · ' + t('prChanged');
-    } catch { el('prStatus').textContent = t('prFailed'); }
+      log('preview.prCheck', { ok: true, changed: sha !== session.revision });
+    } catch (error) {
+      log('preview.prCheck', { ok: false, changed: false, code: errorCode(error) });
+      el('prStatus').textContent = t('prFailed');
+    }
     finally {
       clearTimeout(timer);
       window.removeEventListener('pagehide', cancel);
@@ -644,7 +687,7 @@
         return stage(op, view.file, mode, view.side, false, scope);
       });
       let rulesFailed = false;
-      await Promise.all([rules([]).catch(() => { rulesFailed = true; }), ...next.map(v => v.ready)]);
+      await Promise.all([rules([]).catch(error => { log('preview.error', { area: 'rules', code: errorCode(error) }); rulesFailed = true; }), ...next.map(v => v.ready)]);
       op.signal.throwIfAborted();
       if (remap) sites.set(current().base, remap);
       if (clear) {
@@ -660,7 +703,9 @@
       }
       commit(next, dual, clear ? '' : heading);
       finish(op, rulesFailed ? t('expired') : '');
+      log('preview.static', { ok: !rulesFailed, clear: Boolean(clear), remap: Boolean(remap), code: rulesFailed ? 'expired' : undefined });
     } catch (error) {
+      log('preview.static', { ok: false, clear: Boolean(clear), remap: Boolean(remap), code: errorCode(error) });
       failed(op, error, () => staticViews(clear, remap, local));
     }
   }
@@ -710,7 +755,7 @@
   el('share').title = t('git');
   el('share').onclick = () => {
     try { copy(review.share(current(), before(), viewport.dimensions(), viewport.layout(), inspector.anchor())); }
-    catch { status(t('copyError')); }
+    catch (error) { log('preview.error', { area: 'share', code: errorCode(error) }); status(t('copyError')); }
   };
   el('permalink').onclick = () => copy(current().pinned);
   el('fullscreen').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
@@ -723,6 +768,7 @@
   });
   chrome.permissions.onRemoved.addListener(({ origins }) => {
     if (!origins?.includes(raw.origins[0])) return;
+    log('preview.permission.removed', { scope: 'raw' });
     if (pending && !pending.saving) el('stop').click();
     retainAssets([]);
     for (const pane of panes) if (pane.raw || pane.mode === 'repo') {
@@ -757,10 +803,14 @@
   window.addEventListener('pagehide', () => { pending?.abort(); panes.forEach(p => p.dispose()); retainAssets([]); });
   try {
     session = await worker('SESSION');
+    log('preview.session', { ok: true });
     activeShare = session.context;
     if ((activeShare?.height ?? prefs.height) || prefs.zoom !== 100) expand(true);
     viewport = createViewport(prefs, activeShare, inspector.resized);
     if (prefs.outline) inspector.open('outline', false);
     await navigate({ url: session.pinned || session.source, source: session.source, before: session.before }, session.pinned ? 'open' : 'initial');
-  } catch { status(t('expired')); }
+  } catch (error) {
+    log('preview.session', { ok: false, code: errorCode(error) });
+    status(t('expired'));
+  }
 })();

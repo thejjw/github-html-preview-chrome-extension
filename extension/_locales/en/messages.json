@@ -395,6 +395,9 @@
   "diagnostics": {
     "message": "Show resource warnings"
   },
+  "debugLogging": {
+    "message": "Write debug logs to console"
+  },
   "summary": {
     "message": "Review summary"
   },
